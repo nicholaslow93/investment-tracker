@@ -85,6 +85,23 @@ export interface PriceRecord {
   currency: Currency;
   source: string;
   notes?: string;
+  /**
+   * True when the source back-adjusts history for splits (most daily-history
+   * feeds do). The engine turns it back into the price as traded on the day,
+   * using the known splits after `date` up to `adjustedAsOf`.
+   */
+  adjusted?: boolean;
+  /** When an adjusted price was fetched; splits after this aren't in it. Omit for "all known splits". */
+  adjustedAsOf?: ISODate;
+}
+
+/** A stock split or reverse split, effective from the start of `date` (the ex-date). */
+export interface SplitEvent {
+  symbol: string;
+  date: ISODate;
+  /** New shares per old share: 2 for 2-for-1, 0.1 for 1-for-10. */
+  ratio: Decimal;
+  source: string;
 }
 
 /** 1 unit of `base` = `rate` units of `quote` on `date`. */
@@ -108,6 +125,8 @@ export interface MarketData {
   fx: FxRate[];
   /** Fetched prices. On the same symbol and date, a Prices-tab entry wins. */
   prices?: PriceRecord[];
+  /** Splits from a corporate-actions feed. A SPLIT row in the ledger wins on the same symbol and date. */
+  splits?: SplitEvent[];
 }
 
 export interface Issue {

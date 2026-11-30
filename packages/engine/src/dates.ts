@@ -43,3 +43,16 @@ export function dateRange(from: ISODate, to: ISODate): ISODate[] {
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
 }
+
+/** Saturday or Sunday. */
+export function isWeekend(d: ISODate): boolean {
+  const day = toDate(d).getUTCDay();
+  return day === 0 || day === 6;
+}
+
+/** `d` itself if a weekday, else the Friday before. */
+export function lastWeekday(d: ISODate): ISODate {
+  let x = d;
+  while (isWeekend(x)) x = addDays(x, -1);
+  return x;
+}

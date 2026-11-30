@@ -1,6 +1,7 @@
 import { addDays } from './dates.js';
 import { FxTable } from './fx.js';
 import { PriceBook } from './prices.js';
+import { checkSplitHistory, collectSplits } from './splits.js';
 import {
   BASE_CURRENCY,
   Decimal,
@@ -10,6 +11,7 @@ import {
   type Issue,
   type Ledger,
   type MarketData,
+  type SplitEvent,
   type Transaction,
 } from './types.js';
 
@@ -71,6 +73,21 @@ export interface Flow {
   amountSgd: Decimal;
   kind: 'DEPOSIT' | 'WITHDRAWAL' | 'TRANSFER IN' | 'TRANSFER OUT';
   counterparty?: string;
+}
+
+/** Money into (+) or out of (−) one position from a trade or transfer, in SGD. */
+export interface PositionTrade {
+  date: ISODate;
+  accountId: string;
+  symbol: string;
+  amountSgd: Decimal;
+}
+
+type QueueItem = { date: ISODate; split: SplitEvent; t?: undefined } | { date: ISODate; t: Transaction; split?: undefined };
+
+/** Crypto trades every day; everything else on weekdays. */
+export function tradesEveryDay(assetClass: string): boolean {
+  return /crypto/i.test(assetClass);
 }
 
 export function positionKey(accountId: string, symbol: string): string {
@@ -155,9 +172,11 @@ export class Replay {
   readonly positions = new Map<string, PositionState>();
   readonly cash = new Map<string, CashState>();
   readonly flows: Flow[] = [];
+  readonly trades: PositionTrade[] = [];
+  readonly splits: SplitEvent[];
   readonly issues: Issue[] = [];
 
-  private queue: Transaction[];
+  private queue: QueueItem[];
   private next = 0;
   private partners: Map<number, Transaction>;
   /** Cost carried from a TRANSFER OUT to its TRANSFER IN, keyed by the IN row. */
@@ -165,8 +184,13 @@ export class Replay {
   private appliedTo: ISODate;
 
   constructor(ledger: Ledger, market: MarketData) {
+    const splitSet = collectSplits(ledger, market.splits);
+    this.splits = splitSet.splits;
+    this.issues.push(...splitSet.issues);
     this.fx = new FxTable(market.fx);
-    this.prices = new PriceBook(ledger.prices, market.prices ?? []);
+    this.prices = new PriceBook(ledger.prices, market.prices ?? [], this.splits);
+    const everyDay = new Set(ledger.holdings.filter((h) => tradesEveryDay(h.assetClass)).map((h) => h.symbol));
+    this.issues.push(...checkSplitHistory(this.prices.all(), this.splits, (s) => everyDay.has(s)));
 
     const asOfs = ledger.holdings.map((h) => h.asOfDate).sort();
     const firstTxn = [...ledger.transactions].map((t) => t.date).sort()[0];
@@ -181,8 +205,9 @@ export class Replay {
         this.warn(t, `Dated on or before the cut-off ${this.cutoff}; already in the opening figures, so skipped`);
       } else live.push(t);
     }
-    this.partners = matchTransfers(live);
-    for (const t of live) {
+    const trades = live.filter((t) => t.type !== 'SPLIT'); // splits run as company events, below
+    this.partners = matchTransfers(trades);
+    for (const t of trades) {
       if (isTransfer(t) && !this.partners.has(t.row)) {
         this.issues.push({
           severity: 'warning',
@@ -191,14 +216,25 @@ export class Replay {
         });
       }
     }
-    this.queue = orderTransactions(live, this.partners);
+    // Splits take effect at the start of their ex-date, before that day's trades.
+    const items: QueueItem[] = [];
+    const pending = this.splits.filter((s) => s.date > this.cutoff);
+    let k = 0;
+    for (const t of orderTransactions(trades, this.partners)) {
+      while (k < pending.length && pending[k]!.date <= t.date) items.push({ date: pending[k]!.date, split: pending[k++]! });
+      items.push({ date: t.date, t });
+    }
+    while (k < pending.length) items.push({ date: pending[k]!.date, split: pending[k++]! });
+    this.queue = items;
   }
 
   /** Applies every transaction dated up to and including `date`. Dates must not go backwards. */
   advanceTo(date: ISODate): void {
     if (date < this.appliedTo) throw new Error(`Replay cannot go back from ${this.appliedTo} to ${date}`);
     while (this.next < this.queue.length && this.queue[this.next]!.date <= date) {
-      this.apply(this.queue[this.next]!);
+      const item = this.queue[this.next]!;
+      if (item.split) this.applySplit(item.split);
+      else this.apply(item.t);
       this.next++;
     }
     this.appliedTo = date;
@@ -309,6 +345,17 @@ export class Replay {
     return p.costSgd.div(p.quantity).mul(qty);
   }
 
+  /** Applies a split to every account holding the symbol. Total cost is unchanged. */
+  private applySplit(s: SplitEvent): void {
+    for (const p of this.positions.values()) {
+      if (p.symbol === s.symbol && !p.quantity.isZero()) p.quantity = p.quantity.mul(s.ratio);
+    }
+  }
+
+  private trade(t: Transaction, amountSgd: Decimal): void {
+    this.trades.push({ date: t.date, accountId: t.accountId, symbol: t.symbol, amountSgd });
+  }
+
   private apply(t: Transaction): void {
     try {
       this.applyUnsafe(t);
@@ -333,6 +380,7 @@ export class Replay {
         p.cost = p.cost.plus(c.local);
         p.costSgd = p.costSgd.plus(c.sgd);
         this.moveCash(t.accountId, t.currency, gross.neg());
+        this.trade(t, c.sgd);
         return;
       }
 
@@ -350,6 +398,7 @@ export class Replay {
         p.realised = p.realised.plus(c.local.minus(cost));
         p.realisedSgd = p.realisedSgd.plus(c.sgd.minus(costSgd));
         this.moveCash(t.accountId, t.currency, proceeds);
+        this.trade(t, c.sgd.neg());
         return;
       }
 
@@ -409,13 +458,8 @@ export class Replay {
       case 'TRANSFER IN':
         return isCashTransfer(t) ? this.cashTransfer(t) : this.securityTransfer(t);
 
-      case 'SPLIT': {
-        const p = this.existing(t);
-        if (!p) return this.err(t, `SPLIT on ${t.symbol}, which is not held in ${t.accountId}`);
-        if (!t.quantity || t.quantity.isZero()) return this.err(t, 'SPLIT needs Quantity = new shares per old share (2 for 2-for-1, 0.1 for 1-for-10)');
-        p.quantity = p.quantity.mul(t.quantity);
-        return;
-      }
+      case 'SPLIT':
+        return; // applied as a company event in applySplit
 
       case 'FX': {
         const bought = t.symbol.toUpperCase();
@@ -476,6 +520,7 @@ export class Replay {
       if (partner) this.carried.set(partner.row, { cost: removed.cost, currency: p.costCurrency, costSgd: removed.costSgd });
       if (!t.fees.isZero()) this.moveCash(t.accountId, t.currency, t.fees.neg());
       this.flows.push({ date: t.date, row: t.row, accountId: t.accountId, amountSgd: valueSgd.neg(), kind: 'TRANSFER OUT', counterparty: partner?.accountId });
+      this.trade(t, valueSgd.neg());
       return;
     }
 
@@ -502,6 +547,7 @@ export class Replay {
     if (!t.fees.isZero()) this.moveCash(t.accountId, t.currency, t.fees.neg());
     const valueSgd = this.marketValueSgd(p, t.quantity, t.date);
     this.flows.push({ date: t.date, row: t.row, accountId: t.accountId, amountSgd: valueSgd, kind: 'TRANSFER IN', counterparty: partner?.accountId });
+    this.trade(t, valueSgd);
   }
 }
 

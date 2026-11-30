@@ -37,9 +37,11 @@ describe('time-weighted returns', () => {
   });
 
   it('reports each period, shortened to the cut-off where it reaches back further', () => {
+    // 1D is the last trading day's move. The 3 and 4 Jan prices fall on a weekend and are ignored for a
+    // stock, so on Mon 5 Jan (no Monday price yet) it is Fri 2 Jan (11) against Wed 31 Dec (10).
     const oneDay = byPeriod(r.returns, '1D');
-    expect(oneDay).toMatchObject({ from: '2026-01-04', fullPeriod: true });
-    expect(oneDay.twr.toNumber()).toBe(0);
+    expect(oneDay).toMatchObject({ from: '2025-12-31', fullPeriod: true });
+    expect(oneDay.twr.toNumber()).toBe(0.1);
     const week = byPeriod(r.returns, '1W');
     expect(week).toMatchObject({ from: '2025-12-31', fullPeriod: false });
     expect(byPeriod(r.returns, 'YTD')).toMatchObject({ from: '2025-12-31', fullPeriod: true });
