@@ -58,3 +58,13 @@ tax withheld in Fees; reinvested payouts are a DIVIDEND plus a BUY.
 | 5 | Native iOS widget | |
 | 6 | Recurring jobs: NAV refresh, trade logging, valuation prompts | |
 | 7 | Net worth: cash, CPF, property, liabilities and leverage | |
+
+## Open design items
+
+- **Strategy sleeves.** Some holdings belong to a separate strategy tracker
+  (its own artifact with its own signals, positions and performance). Needs
+  one data flow so a strategy trade is entered once and shows up in both:
+  the full portfolio here and the strategy's own tracker. To work out: how a
+  holding is tagged to a strategy (e.g. a Strategy column in Holdings and
+  Transactions), which side is the source of truth, and how pending strategy
+  signals (a rotation not yet executed) are shown.
