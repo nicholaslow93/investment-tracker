@@ -6,7 +6,8 @@ iPhone app with charts, and a home-screen widget. Built for one user first,
 with room for a second. Later becomes the investments module of a net worth
 calculator.
 
-Status: **data loaded, app not started.** The next step is the engine.
+Status: **engine built and tested on made-up data.** The next step is the
+database, Sheet sync and price jobs.
 
 ## How it fits together
 
@@ -46,13 +47,103 @@ Transaction types: BUY, SELL, DIVIDEND, INTEREST, DEPOSIT, WITHDRAWAL, FEE,
 TRANSFER IN, TRANSFER OUT, SPLIT, FX. Dividends are logged net of tax, with
 tax withheld in Fees; reinvested payouts are a DIVIDEND plus a BUY.
 
+### How each type is logged
+
+Quantities and amounts are always positive; the type sets the direction.
+Cash moves in the row's Currency. Only transactions dated **after** the
+cut-off are applied; anything on or before it is already in the opening
+figures and is skipped with a warning.
+
+| Type | Fill in | Effect |
+|---|---|---|
+| BUY | Symbol, Quantity, Price per unit (or Trade value), Fees | Adds units; cost = trade value + fees. Cash down. |
+| SELL | Symbol, Quantity, Price per unit (or Trade value), Fees | Realised P&L = proceeds − fees − average cost of units sold. Cash up. |
+| DIVIDEND | Symbol, Cash amount (net), Fees (tax withheld) | Income on the holding. Cash up by the net amount. |
+| INTEREST | Cash amount (net), Fees (tax withheld), Symbol if it's a bond's coupon | Income on the holding, or on the account if no Symbol. |
+| DEPOSIT / WITHDRAWAL | Cash amount, Fees | Money in or out. Not counted as performance. |
+| FEE | Cash amount (or Fees), Symbol if it belongs to a holding | Cash down. |
+| TRANSFER OUT / IN | Securities: Symbol, Quantity. Cash: Cash amount, no Quantity | Log both legs **on the same date**. A matched pair carries cost across and isn't money in or out of the portfolio. An unmatched leg counts as money in or out at market value; an unmatched IN takes its cost from Price per unit. |
+| SPLIT | Symbol, Quantity = new shares per old share (2 for 2-for-1, 0.1 for 1-for-10), Date = ex-date. Any one account | Applies to **every** account holding the symbol, at the start of the ex-date (before that day's trades). Logging it again in another account is harmless. Total cost unchanged. |
+| FX | Symbol = currency bought, Quantity = amount bought, Currency = currency sold, Cash amount = amount sold, Fees in the sold currency | Moves cash between currencies in one account. |
+
+Cash: a Holdings row with Asset class **Cash** sets an account's opening
+balance in that row's Quote currency. Cash then follows every transaction;
+a negative balance is shown as borrowing. A BUY paid for from outside the
+account needs a DEPOSIT first, or the account will show borrowing.
+
+Prices on the Prices tab are as traded on the day, not adjusted for later
+splits. Fetched history that a source back-adjusts for splits is stored with
+`adjusted` (and the fetch date); the engine turns it back into as-traded
+prices using the known splits. On the same symbol and date, a Prices-tab
+entry wins over a fetched price. A holding with no price on or before the
+date is valued at average cost and flagged.
+
+Stock and fund prices are stored for trading days only. That is how the engine
+finds "the last trading day" without an exchange calendar; weekend-dated
+records are ignored for anything but crypto.
+
+Dates can be ISO (2026-01-31) or day-first (31/01/2026). Percentages for
+Lending LTV can be 50%, 0.5 or 50.
+
+## Engine
+
+`packages/engine` (TypeScript) turns the ledger plus prices and FX into every
+figure the apps show. It only calculates: no network calls, no storage. So
+the same code can run in Supabase functions, the web Desk and the phone app.
+
+| File | Does |
+|---|---|
+| `ledger.ts` | Sheet rows → checked records; bad rows reported with their row number |
+| `fx.ts` | Dated FX: latest rate on or before the date, direct, inverse or via SGD; a missing rate is an error, never 1.0 |
+| `prices.ts` | Latest price on or before a date, with its date and source |
+| `splits.ts` | Splits from the ledger and a corporate-actions feed (ledger wins); as-traded ↔ split-adjusted prices; checks for a price jump with no split on file, or a split with no jump |
+| `replay.ts` | Opening positions, then each transaction in order: quantity, average cost, realised P&L, dividends, cash, transfers, splits |
+| `valuation.ts` | Market value, unrealised P&L (local and SGD), lending value, per-symbol totals across accounts, portfolio summary |
+| `history.ts` | Daily value from the cut-off; time-weighted returns for 1W, 1M, YTD, 1Y, All |
+| `daychange.ts` | 1D per holding and in total, as a broker app shows it |
+
+How figures are worked out:
+
+- **Average cost** is weighted average. Buy fees go into cost; a sale books
+  realised P&L and leaves the average unchanged.
+- **SGD**: cost converts at each trade date's FX, market value at the
+  valuation date's FX. So SGD P&L includes currency moves, and the local P&L
+  shows the price move alone.
+- **Lending value** = market value in SGD × Lending LTV.
+- **Returns** are time-weighted, daily, from the cut-off. Each day's flows
+  count as arriving at the start of the day:
+  `r = value today / (value yesterday + flows today) − 1`. Deposits,
+  withdrawals and unmatched transfers are flows; internal transfers aren't.
+  Looking at some accounts only (`accounts: [...]`), a transfer to an
+  account outside the view becomes a flow.
+- **1D** is measured per holding. Stocks, ETFs and funds: the last trading
+  day's move (latest price against the trading day before it), so on a Sunday
+  or before Monday's close you see Friday's move, and holidays drop out.
+  Crypto: the last 24 hours, weekends included. A price more than 5 days old
+  (manual valuations) shows no move. Change = end value − start value −
+  money traded in the window, with quantities taken from the ledger on each
+  date, so a purchase counts from its buy price and a split isn't a move.
+  Foreign cash adds its FX move over the last weekday.
+- **Splits**: quantities change on the ex-date; prices are kept as traded,
+  so quantity × price is continuous through a split. `PriceBook.series(…,
+  { adjusted: true })` gives split-adjusted history for charts.
+- Periods: 1W = 7 days, 1M and 1Y = same day a month
+  or year back, YTD = since 31 Dec. A period reaching back past the cut-off is
+  shortened to it and marked `fullPeriod: false`.
+
+```
+npm install
+npm test           # all tests, made-up data only
+npm run typecheck
+```
+
 ## Roadmap
 
 | Phase | Deliverable | Status |
 |---|---|---|
 | 0 | Data-entry Sheet, opening positions loaded and tallied | Done |
-| 1 | Engine: holdings, cost, P&L, dividends, FX, returns, tested on made-up data | Next |
-| 2 | Database schema, Sheet sync, price jobs | |
+| 1 | Engine: holdings, cost, P&L, dividends, FX, returns, tested on made-up data | Done |
+| 2 | Database schema, Sheet sync, price jobs | Next |
 | 3 | Web Desk: live prices, holdings, allocation, 1D to All charts | |
 | 4 | iPhone app (installable web app first) | |
 | 5 | Native iOS widget | |
