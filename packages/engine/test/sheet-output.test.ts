@@ -30,7 +30,7 @@ describe('Current Holdings tab', () => {
     const newco = rows.find((x) => x[1] === 'NEWCO')!;
     expect(newco[14]).toBe('No price on file yet');
     // price, market value, unrealised P&L and %, total return, lending value
-    expect([11, 15, 16, 17, 20, 21].map((i) => newco[i])).toEqual(['', '', '', '', '', '']);
+    expect([11, 15, 16, 17, 21, 22].map((i) => newco[i])).toEqual(['', '', '', '', '', '']);
     expect(newco[9]).toBe(50); // cost is still shown
   });
 });

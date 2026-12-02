@@ -17,6 +17,30 @@ const l = ledger({
 });
 const r = runEngine(l, { fx: flatFx }, { date: '2026-06-30' }).dividends;
 
+describe('income received before the cut-off', () => {
+  // A fund bought at 10.00 now at 9.00, having paid 1.50 a unit before the cut-off.
+  const fund = ledger({
+    holdings: [holding({ accountId: 'FUND-C', symbol: 'DISTFUND', assetClass: 'Unit Trust', quoteCurrency: 'SGD', openingQuantity: d(1000), openingAvgCost: d(10), openingIncome: d(1500), role: 'Income' })],
+    transactions: [txn('2026-01-30', 'FUND-C', 'DIVIDEND', { symbol: 'DISTFUND', cashAmount: d(50), currency: 'SGD' })],
+    prices: [price('2025-12-31', 'DISTFUND', 9, 'SGD'), price('2026-01-30', 'DISTFUND', 9, 'SGD')],
+  });
+  const out = runEngine(fund, { fx: flatFx }, { date: '2026-01-30' });
+  const p = out.valuation.positions[0]!;
+
+  it('counts towards total return since purchase', () => {
+    expect(p.unrealisedPnlSgd.toNumber()).toBe(-1000); // 9,000 − 10,000
+    expect(p.openingIncomeSgd.toNumber()).toBe(1500);
+    expect(p.dividendsNetSgd.toNumber()).toBe(50); // since the cut-off
+    expect(p.totalReturnSgd.toNumber()).toBe(550); // −1,000 + 1,500 + 50
+  });
+
+  it('does not count towards returns since the cut-off', () => {
+    // 9,000 flat, 50 paid: (9,000 + 50) ÷ 9,000 − 1
+    expect(out.returns.find((r) => r.period === 'All')!.twr.toFixed(6)).toBe('0.005556');
+    expect(out.dividends.totalNetSgd.toNumber()).toBe(50);
+  });
+});
+
 describe('dividend breakdown', () => {
   it('keeps every payment with gross, tax and net', () => {
     expect(r.payments).toHaveLength(7);

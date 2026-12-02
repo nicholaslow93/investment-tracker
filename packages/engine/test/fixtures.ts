@@ -33,6 +33,7 @@ export function holding(h: Partial<Holding> & Pick<Holding, 'accountId' | 'symbo
     ...h,
     role: h.role ?? 'Growth',
     leveraged: h.leveraged ?? false,
+    openingIncome: h.openingIncome ?? d(0),
   };
 }
 

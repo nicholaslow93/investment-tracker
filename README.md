@@ -34,8 +34,8 @@ it; the database is a synced copy plus everything fetched or computed.
 | Tab | Columns |
 |---|---|
 | Accounts | Account ID, Platform, Owner, Base currency, Account type, Notes |
-| Asset Listing | Account ID, Symbol, Name, Asset class, Exchange, Quote currency, Price source, Price ticker, ISIN, Opening quantity, Opening avg cost, Cost currency, Opening total cost, As-of date, Notes, Lending LTV, **Role**, **Leveraged** |
-| Current Holdings | **Written by the tracker.** Account ID, Symbol, Name, Asset class, Role, Leveraged, Quantity, Avg cost, Cost currency, Total cost, Total cost (SGD), Price, Price currency, Price date, Price source, Market value (SGD), Unrealised P&L (SGD), Unrealised P&L %, Realised P&L (SGD), Dividends net (SGD), Total return (SGD), Lending value (SGD), As of |
+| Asset Listing | Account ID, Symbol, Name, Asset class, Exchange, Quote currency, Price source, Price ticker, ISIN, Opening quantity, Opening avg cost, Cost currency, Opening total cost, As-of date, Notes, Lending LTV, **Role**, **Leveraged**, **Income before cut-off** |
+| Current Holdings | **Written by the tracker.** Account ID, Symbol, Name, Asset class, Role, Leveraged, Quantity, Avg cost, Cost currency, Total cost, Total cost (SGD), Price, Price currency, Price date, Price source, Market value (SGD), Unrealised P&L (SGD), Unrealised P&L %, Realised P&L (SGD), Dividends net (SGD), Income before cut-off (SGD), Total return (SGD), Lending value (SGD), As of |
 | Closed Trades | **Written by the tracker.** Date, Account ID, Symbol, Name, Quantity, Currency, Sale price, Proceeds, Cost currency, Avg cost, Cost, Realised P&L, Realised P&L (SGD), Realised %, Fees, Position closed, Transactions row |
 | Check | Tally of Asset Listing against platform figures at the cut-off |
 | Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes |
@@ -61,6 +61,11 @@ there and here together.
   it later regroups the reports without altering any figure.
 - **Leveraged**: Y if the holding is funded by borrowing (e.g. an
   overdraft). The loan itself is tracked in the net worth engine.
+- **Income before cut-off**: total dividends or distributions received on
+  the holding before the cut-off, after tax, in its cost currency. It counts
+  towards the holding's total return since purchase (so a distributing
+  fund's NAV drop is offset by what it paid out), not towards returns since
+  the cut-off, which only see income from Transactions.
 
 ### Assets only, no cash
 

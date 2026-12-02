@@ -59,6 +59,9 @@ export interface PositionState {
   dividendsNetSgd: Decimal;
   dividendTax: Decimal;
   dividendTaxSgd: Decimal;
+  /** Income received before the cut-off (Asset Listing), net; SGD at the cut-off's FX. */
+  openingIncome: Decimal;
+  openingIncomeSgd: Decimal;
 }
 
 export type FlowKind = 'BUY' | 'SELL' | 'DIVIDEND' | 'INTEREST' | 'TRANSFER IN' | 'TRANSFER OUT';
@@ -355,6 +358,8 @@ export class Replay {
       quantity: wholeValue ? (h.openingQuantity.isZero() && h.openingTotalCost.isZero() ? ZERO : ONE) : h.openingQuantity,
       cost: h.openingTotalCost,
       costSgd,
+      openingIncome: h.openingIncome ?? ZERO,
+      openingIncomeSgd: this.fx.convert(h.openingIncome ?? ZERO, h.costCurrency, BASE_CURRENCY, h.asOfDate),
     });
   }
 
@@ -643,5 +648,7 @@ function emptyPosition(accountId: string, symbol: string): PositionState {
     dividendsNetSgd: ZERO,
     dividendTax: ZERO,
     dividendTaxSgd: ZERO,
+    openingIncome: ZERO,
+    openingIncomeSgd: ZERO,
   };
 }

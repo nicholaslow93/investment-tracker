@@ -163,6 +163,8 @@ export function parseLedger(raw: RawLedger): ParseResult {
     const roleText = text(r, 'Role');
     const role = roleText ? roleText.charAt(0).toUpperCase() + roleText.slice(1).toLowerCase() : DEFAULT_ROLE;
     const leveraged = /^(y|yes|true|1)$/i.test(text(r, 'Leveraged'));
+    const openingIncome = parseNumber(r['Income before cut-off']) ?? new Decimal(0);
+    if (openingIncome.isNeg()) return err(where, 'Income before cut-off is negative');
     // Accept 50 as well as 50% / 0.5.
     const lendingLtv = ltv.gt(1) ? ltv.div(100) : ltv;
 
@@ -186,6 +188,7 @@ export function parseLedger(raw: RawLedger): ParseResult {
       lendingLtv,
       role,
       leveraged,
+      openingIncome,
     });
   });
 

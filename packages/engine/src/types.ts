@@ -62,6 +62,12 @@ export interface Holding {
   role: Role;
   /** Funded by borrowing (e.g. an overdraft). The loan itself lives in the net worth engine. */
   leveraged: boolean;
+  /**
+   * Dividends and distributions received before the cut-off, net, in
+   * costCurrency. Counts towards the holding's total return since purchase,
+   * not towards returns since the cut-off.
+   */
+  openingIncome: Decimal;
 }
 
 /** Transactions tab. Quantities and amounts are positive; the type sets direction. */

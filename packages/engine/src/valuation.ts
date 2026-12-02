@@ -46,7 +46,9 @@ export interface PositionReport {
   dividendsNetSgd: Decimal;
   dividendTax: Decimal;
   dividendTaxSgd: Decimal;
-  /** Unrealised + realised + dividends, in SGD. */
+  /** Income received before the cut-off, net, in SGD at the cut-off's FX. */
+  openingIncomeSgd: Decimal;
+  /** Since purchase: unrealised + realised + dividends since the cut-off + income before it, in SGD. */
   totalReturnSgd: Decimal;
   lendingLtv: Decimal;
   /** marketValueSgd × lendingLtv. */
@@ -90,7 +92,9 @@ export interface PortfolioSummary {
   realisedPnlSgd: Decimal;
   dividendsNetSgd: Decimal;
   dividendTaxSgd: Decimal;
-  /** Unrealised + realised + dividends. */
+  /** Income received before the cut-off. */
+  openingIncomeSgd: Decimal;
+  /** Unrealised + realised + dividends + income before the cut-off. */
   totalReturnSgd: Decimal;
   /** Bought less sold since the cut-off (plus transfers from outside the view). */
   netInvestedSgd: Decimal;
@@ -160,7 +164,8 @@ export function valuePosition(replay: Replay, p: PositionState, date: ISODate): 
     dividendsNetSgd: p.dividendsNetSgd,
     dividendTax: p.dividendTax,
     dividendTaxSgd: p.dividendTaxSgd,
-    totalReturnSgd: unrealisedPnlSgd.plus(p.realisedSgd).plus(p.dividendsNetSgd),
+    openingIncomeSgd: p.openingIncomeSgd,
+    totalReturnSgd: unrealisedPnlSgd.plus(p.realisedSgd).plus(p.dividendsNetSgd).plus(p.openingIncomeSgd),
     lendingLtv: p.lendingLtv,
     lendingValueSgd: marketValueSgd.mul(p.lendingLtv),
     closed: p.quantity.isZero(),
@@ -228,7 +233,7 @@ export function valueReplay(replay: Replay, date: ISODate, scope?: Scope): Valua
   const positions = [...replay.positions.values()]
     .filter((p) => include(p.accountId))
     .map((p) => valuePosition(replay, p, date))
-    .filter((p) => !p.closed || !p.realisedPnlSgd.isZero() || !p.dividendsNetSgd.isZero());
+    .filter((p) => !p.closed || !p.realisedPnlSgd.isZero() || !p.dividendsNetSgd.isZero() || !p.openingIncomeSgd.isZero());
   const invested = replay.flows.filter(
     (f) => f.date <= date && f.kind !== 'DIVIDEND' && f.kind !== 'INTEREST' && flowCounts(f, include),
   );
@@ -245,6 +250,7 @@ export function valueReplay(replay: Replay, date: ISODate, scope?: Scope): Valua
       realisedPnlSgd: sum(positions, (p) => p.realisedPnlSgd),
       dividendsNetSgd: sum(positions, (p) => p.dividendsNetSgd),
       dividendTaxSgd: sum(positions, (p) => p.dividendTaxSgd),
+      openingIncomeSgd: sum(positions, (p) => p.openingIncomeSgd),
       totalReturnSgd: sum(positions, (p) => p.totalReturnSgd),
       netInvestedSgd: sum(invested, (f) => f.amountSgd),
       lendingValueSgd: sum(positions, (p) => p.lendingValueSgd),
