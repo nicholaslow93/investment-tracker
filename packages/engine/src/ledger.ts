@@ -9,6 +9,7 @@ import {
   type ISODate,
   type Issue,
   type Ledger,
+  type FxRate,
   type PriceRecord,
   type Transaction,
   type TransactionType,
@@ -24,6 +25,8 @@ export interface RawLedger {
   Holdings?: Row[];
   Transactions: Row[];
   Prices: Row[];
+  /** The FX tab: Date, Currency, Rate to SGD, Source, Notes. */
+  FX?: Row[];
 }
 
 /** Sheets API `values` (first row is the header) to keyed rows. Blank rows are dropped. */
@@ -255,5 +258,20 @@ export function parseLedger(raw: RawLedger): ParseResult {
     prices.push({ date, symbol, price, currency, source, notes: text(r, 'Notes') });
   });
 
-  return { ledger: { accounts, holdings, transactions, prices }, issues };
+  const fx: FxRate[] = [];
+  (raw.FX ?? []).forEach((r, i) => {
+    const where = `FX row ${i + 2}`;
+    const date = parseDate(r['Date']);
+    const currency = text(r, 'Currency').toUpperCase();
+    const rate = parseNumber(r['Rate to SGD']);
+    const source = text(r, 'Source');
+    if (!date && !currency && rate === null) return; // blank row
+    if (!date || !/^[A-Z]{3,4}$/.test(currency) || rate === null || !rate.isPos()) {
+      return err(where, 'Needs Date, Currency (e.g. USD) and a positive Rate to SGD');
+    }
+    if (!source) return err(where, 'Missing Source; every FX rate carries its source');
+    fx.push({ date, base: currency, quote: 'SGD', rate, source });
+  });
+
+  return { ledger: { accounts, holdings, transactions, prices, fx }, issues };
 }

@@ -127,6 +127,8 @@ export interface Ledger {
   holdings: Holding[];
   transactions: Transaction[];
   prices: PriceRecord[];
+  /** The FX tab: rates to SGD, each with its date and source. Wins over fetched rates on the same date. */
+  fx?: FxRate[];
 }
 
 /** Market data fetched outside the Sheet (price jobs, FX feed). */

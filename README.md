@@ -40,6 +40,7 @@ it; the database is a synced copy plus everything fetched or computed.
 | Check | Tally of Asset Listing against platform figures at the cut-off |
 | Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes |
 | Prices | Date, Symbol, Price per unit, Currency, Source, Notes |
+| FX | Date, Currency, Rate to SGD, Source, Notes. Columns H:I hold a live GOOGLEFINANCE block the tracker doesn't read |
 | Lists | Platforms, Account types, Asset classes, Price sources, Transaction types, Currencies, Owners, **Roles** |
 
 **You type** what happened (Transactions), what an asset is (Asset Listing)
@@ -112,6 +113,21 @@ one by one.
 - Between your updates, the value is the last one entered plus premiums less
   withdrawals since. A premium is never shown as a gain, and the policy's
   charges show up as a lower return when you next enter its value.
+
+### FX
+
+The FX tab is a dated log of rates to SGD: one row per currency per day,
+with its source. The engine reads only this log (and, for gaps, rates passed
+in from a feed; the tab wins on the same date). A live block beside it (H:I)
+lists every non-SGD currency in Asset Listing with GOOGLEFINANCE's live rate.
+`sheets/fx-snapshot.gs`, installed once in the Sheet's Apps Script, copies
+the live block into the log as fixed values each weekday at about 7am
+Singapore time. Live formulas are never read directly: they change all day,
+so past figures wouldn't reproduce.
+
+Google's historical currency series is rounded to two decimals, too coarse
+for SGD conversion, so dates before the snapshot started are backfilled from
+Alpha Vantage daily closes (Source "Alpha Vantage").
 
 ### Prices
 

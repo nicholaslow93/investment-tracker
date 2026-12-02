@@ -249,7 +249,9 @@ export class Replay {
     const splitSet = collectSplits(ledger, market.splits);
     this.splits = splitSet.splits;
     this.issues.push(...splitSet.issues);
-    this.fx = new FxTable(market.fx);
+    // The FX tab wins over fetched rates for the same pair and date.
+    const fromTab = new Set((ledger.fx ?? []).map((r) => `${r.base}/${r.quote}/${r.date}`));
+    this.fx = new FxTable([...market.fx.filter((r) => !fromTab.has(`${r.base}/${r.quote}/${r.date}`)), ...(ledger.fx ?? [])]);
     this.prices = new PriceBook(ledger.prices, market.prices ?? [], this.splits);
     const notStocks = new Set(
       ledger.holdings.filter((h) => tradesEveryDay(h.assetClass) || isWholeValue(h.assetClass)).map((h) => h.symbol),
