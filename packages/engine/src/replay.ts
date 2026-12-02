@@ -45,7 +45,7 @@ export interface PositionState {
    */
   wholeValue: boolean;
   adjustments: ValueAdjustment[];
-  /** False when the position came from a BUY or TRANSFER IN with no Holdings row. */
+  /** False when the position came from a BUY or TRANSFER IN with no Asset Listing row. */
   hasHoldingRow: boolean;
   quantity: Decimal;
   /** Total cost of what is still held, in costCurrency. Includes buy fees. */
@@ -331,14 +331,14 @@ export class Replay {
 
   private open(h: Holding): void {
     if (isCashHolding(h)) {
-      this.issues.push({ severity: 'warning', where: `Holdings row ${h.row}`, message: 'Cash rows are not tracked (the tracker follows assets only); skipped' });
+      this.issues.push({ severity: 'warning', where: `Asset Listing row ${h.row}`, message: 'Cash rows are not tracked (the tracker follows assets only); skipped' });
       return;
     }
     let costSgd: Decimal;
     try {
       costSgd = this.fx.convert(h.openingTotalCost, h.costCurrency, BASE_CURRENCY, h.asOfDate);
     } catch (e) {
-      throw new Error(`Holdings row ${h.row}: ${(e as Error).message}`);
+      throw new Error(`Asset Listing row ${h.row}: ${(e as Error).message}`);
     }
     const wholeValue = isWholeValue(h.assetClass);
     this.positions.set(positionKey(h.accountId, h.symbol), {
@@ -365,7 +365,7 @@ export class Replay {
   private positionFor(t: Transaction): PositionState {
     const found = this.existing(t);
     if (found) return found;
-    this.warn(t, `No Holdings row for ${t.symbol} in ${t.accountId}; created one priced and costed in ${t.currency}, role ${DEFAULT_ROLE}, not leveraged. Add a Holdings row to set its details.`);
+    this.warn(t, `No Asset Listing row for ${t.symbol} in ${t.accountId}; treated as priced and costed in ${t.currency}, ${DEFAULT_ROLE}, not leveraged. Add an Asset Listing row to set its details.`);
     const p: PositionState = { ...emptyPosition(t.accountId, t.symbol), quoteCurrency: t.currency, costCurrency: t.currency };
     this.positions.set(positionKey(t.accountId, t.symbol), p);
     return p;

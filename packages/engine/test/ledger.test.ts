@@ -55,7 +55,7 @@ describe('parseLedger', () => {
     ['2026-01-06', 'ACME', '12.60', 'USD', '', 'no source'],
   ]);
 
-  const { ledger, issues } = parseLedger({ Accounts, Holdings, Transactions, Prices });
+  const { ledger, issues } = parseLedger({ Accounts, 'Asset Listing': Holdings, Transactions, Prices });
 
   it('reads good rows and skips blank ones', () => {
     expect(ledger.accounts).toHaveLength(1);
@@ -72,7 +72,7 @@ describe('parseLedger', () => {
   });
 
   it('skips cash rows and cash-only transaction types with a warning', () => {
-    expect(issues).toContainEqual(expect.objectContaining({ severity: 'warning', where: 'Holdings row 3', message: expect.stringMatching(/Cash rows are not tracked/) }));
+    expect(issues).toContainEqual(expect.objectContaining({ severity: 'warning', where: 'Asset Listing row 3', message: expect.stringMatching(/Cash rows are not tracked/) }));
     expect(issues).toContainEqual(expect.objectContaining({ severity: 'warning', where: 'Transactions row 7', message: expect.stringMatching(/DEPOSIT rows are not used/) }));
   });
 
@@ -82,7 +82,7 @@ describe('parseLedger', () => {
 
   it('reports every bad row with where it is', () => {
     const msgs = issues.map((i) => `${i.where}: ${i.message}`);
-    expect(msgs).toContainEqual(expect.stringMatching(/Holdings row 4: Duplicate/));
+    expect(msgs).toContainEqual(expect.stringMatching(/Asset Listing row 4: Duplicate/));
     expect(msgs).toContainEqual(expect.stringMatching(/Transactions row 3: Quantity is negative/));
     expect(msgs).toContainEqual(expect.stringMatching(/Transactions row 4: Account ID "NOPE"/));
     expect(msgs).toContainEqual(expect.stringMatching(/Transactions row 5: Unknown Type/));

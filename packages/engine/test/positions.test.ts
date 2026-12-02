@@ -208,7 +208,7 @@ describe('ledger problems are reported, not hidden', () => {
     expect(v.issues[0]!.message).toMatch(/cut-off/);
   });
 
-  it('a BUY with no Holdings row still counts, as Growth, with a warning', () => {
+  it('a BUY with no Asset Listing row still counts, as Growth, with a warning', () => {
     const l = ledger({
       holdings: [holding({ accountId: 'BRK-A', symbol: 'ACME', quoteCurrency: 'USD', openingQuantity: d(1), openingAvgCost: d(10) })],
       transactions: [txn('2026-01-05', 'BRK-A', 'BUY', { symbol: 'NEWCO', quantity: d(5), pricePerUnit: d(20) })],
@@ -218,7 +218,7 @@ describe('ledger problems are reported, not hidden', () => {
     expect(s(n.quantity)).toBe('5');
     expect(n).toMatchObject({ hasHoldingRow: false, role: 'Growth', leveraged: false });
     expect(n.price.missing).toBe(true); // no price yet: valued at cost and flagged
-    expect(v.issues).toContainEqual(expect.objectContaining({ severity: 'warning', message: expect.stringMatching(/No Holdings row for NEWCO/) }));
+    expect(v.issues).toContainEqual(expect.objectContaining({ severity: 'warning', message: expect.stringMatching(/No Asset Listing row for NEWCO/) }));
   });
 
   it('names the row when an FX rate is missing', () => {

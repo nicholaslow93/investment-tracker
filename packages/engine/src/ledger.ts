@@ -19,7 +19,9 @@ export type Row = Record<string, unknown>;
 
 export interface RawLedger {
   Accounts: Row[];
-  Holdings: Row[];
+  /** The Asset Listing tab (called Holdings before Dec 2026; either key works). */
+  'Asset Listing'?: Row[];
+  Holdings?: Row[];
   Transactions: Row[];
   Prices: Row[];
 }
@@ -119,15 +121,15 @@ export function parseLedger(raw: RawLedger): ParseResult {
 
   const holdings: Holding[] = [];
   const seen = new Set<string>();
-  raw.Holdings.forEach((r, i) => {
+  (raw['Asset Listing'] ?? raw.Holdings ?? []).forEach((r, i) => {
     const row = i + 2;
-    const where = `Holdings row ${row}`;
+    const where = `Asset Listing row ${row}`;
     const accountId = text(r, 'Account ID');
     const symbol = text(r, 'Symbol');
     if (!accountId || !symbol) return err(where, 'Missing Account ID or Symbol');
     if (!accountIds.has(accountId)) err(where, `Account ID ${accountId} is not on the Accounts tab`);
     const key = `${accountId}|${symbol}`;
-    if (seen.has(key)) return err(where, `Duplicate Holdings row for ${symbol} in ${accountId}`);
+    if (seen.has(key)) return err(where, `Duplicate Asset Listing row for ${symbol} in ${accountId}`);
     seen.add(key);
 
     const asOfDate = parseDate(r['As-of date']);
@@ -189,7 +191,7 @@ export function parseLedger(raw: RawLedger): ParseResult {
 
   const asOfs = new Set(holdings.map((h) => h.asOfDate));
   if (asOfs.size > 1) {
-    warn('Holdings', `Rows have different As-of dates (${[...asOfs].sort().join(', ')}); history starts at the latest`);
+    warn('Asset Listing', `Rows have different As-of dates (${[...asOfs].sort().join(', ')}); history starts at the latest`);
   }
 
   const transactions: Transaction[] = [];

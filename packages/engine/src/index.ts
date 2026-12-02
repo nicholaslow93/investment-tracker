@@ -100,3 +100,5 @@ export function valuePortfolio(ledger: Ledger, market: MarketData, options: Engi
   replay.advanceTo(options.date);
   return { ...valueReplay(replay, options.date, options), issues: replay.issues };
 }
+
+export { currentHoldingsRows, closedTradesRows, CURRENT_HOLDINGS_HEADERS, CLOSED_TRADES_HEADERS, type Cell } from './sheet-output.js';

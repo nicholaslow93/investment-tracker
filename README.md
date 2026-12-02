@@ -13,7 +13,7 @@ database, Sheet sync and price jobs.
 
 ```
  Google Sheet (the ledger)          Price jobs
- Accounts, Holdings,                - stocks/ETFs: IBKR > Webull > Alpha Vantage
+ Accounts, Asset Listing,           - stocks/ETFs: IBKR > Webull > Alpha Vantage
  Transactions, Prices               - crypto: CoinGecko
         │                           - unit trusts: FSM (home PC), Yahoo backup
         ▼ sync                      - private: manual valuations
@@ -34,14 +34,27 @@ it; the database is a synced copy plus everything fetched or computed.
 | Tab | Columns |
 |---|---|
 | Accounts | Account ID, Platform, Owner, Base currency, Account type, Notes |
-| Holdings | Account ID, Symbol, Name, Asset class, Exchange, Quote currency, Price source, Price ticker, ISIN, Opening quantity, Opening avg cost, Cost currency, Opening total cost, As-of date, Notes, Lending LTV, **Role**, **Leveraged** |
-| Check | Tally of Holdings against platform figures at the cut-off |
+| Asset Listing | Account ID, Symbol, Name, Asset class, Exchange, Quote currency, Price source, Price ticker, ISIN, Opening quantity, Opening avg cost, Cost currency, Opening total cost, As-of date, Notes, Lending LTV, **Role**, **Leveraged** |
+| Current Holdings | **Written by the tracker.** Account ID, Symbol, Name, Asset class, Role, Leveraged, Quantity, Avg cost, Cost currency, Total cost, Total cost (SGD), Price, Price currency, Price date, Price source, Market value (SGD), Unrealised P&L (SGD), Unrealised P&L %, Realised P&L (SGD), Dividends net (SGD), Total return (SGD), Lending value (SGD), As of |
+| Closed Trades | **Written by the tracker.** Date, Account ID, Symbol, Name, Quantity, Currency, Sale price, Proceeds, Cost currency, Avg cost, Cost, Realised P&L, Realised P&L (SGD), Realised %, Fees, Position closed, Transactions row |
+| Check | Tally of Asset Listing against platform figures at the cut-off |
 | Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes |
 | Prices | Date, Symbol, Price per unit, Currency, Source, Notes |
 | Lists | Platforms, Account types, Asset classes, Price sources, Transaction types, Currencies, Owners, **Roles** |
 
-Holdings has one row per asset per account. Opening quantity and average cost
-are fixed at the cut-off date; later changes come only from Transactions.
+**You type** what happened (Transactions), what an asset is (Asset Listing)
+and prices that no feed covers (Prices). **The tracker writes** where you
+stand (Current Holdings, Closed Trades), rebuilt from scratch on every
+refresh; those two tabs warn if edited, and edits are overwritten.
+
+Asset Listing has one row per asset per account and keeps it after the asset
+is sold, so its labels stay with later dividends or a re-buy. Opening
+quantity and average cost are fixed at the cut-off date (blank for anything
+bought later); later changes come only from Transactions. A trade in a symbol
+with no Asset Listing row still counts (Growth, not leveraged, the trade's
+currency) and is flagged so the row can be added. The column headers of the
+two written tabs live in `packages/engine/src/sheet-output.ts`; change them
+there and here together.
 
 - **Role**: what the asset is for, e.g. Income or Growth. Blank means
   Growth. It's a label for grouping (value and dividends by Role); changing
@@ -59,7 +72,7 @@ the net worth engine. So:
 - a **DIVIDEND** or coupon counts as return, then leaves the portfolio.
   Where it went afterwards isn't tracked.
 
-Cash rows on Holdings and DEPOSIT, WITHDRAWAL, FX and FEE rows are skipped
+Cash rows on Asset Listing and DEPOSIT, WITHDRAWAL, FX and FEE rows are skipped
 with a warning. Fees on a trade go in that row's Fees column.
 
 ### How each type is logged
@@ -82,11 +95,11 @@ SPLIT.
 
 ### ILPs: valued as a whole
 
-Holdings whose Asset class is **ILP** are valued from the policy value you
+Assets whose Asset class is **ILP** are valued from the policy value you
 enter, because their charges come out of the units and aren't worth logging
 one by one.
 
-- Holdings row: Opening quantity 1, Opening total cost = premiums paid to the
+- Asset Listing row: Opening quantity 1, Opening total cost = premiums paid to the
   cut-off.
 - Prices tab: the total policy value on a date, Source "Manual".
 - Premium paid: BUY with Trade value (no quantity). Partial withdrawal: SELL
@@ -209,6 +222,6 @@ npm run typecheck
   (its own artifact with its own signals, positions and performance). Needs
   one data flow so a strategy trade is entered once and shows up in both:
   the full portfolio here and the strategy's own tracker. To work out: how a
-  holding is tagged to a strategy (e.g. a Strategy column in Holdings and
+  holding is tagged to a strategy (e.g. a Strategy column in Asset Listing and
   Transactions), which side is the source of truth, and how pending strategy
   signals (a rotation not yet executed) are shown.
