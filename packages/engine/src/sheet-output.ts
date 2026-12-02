@@ -56,13 +56,19 @@ export type Cell = string | number;
 const num = (d: Decimal, dp = 2): number => Number(d.toFixed(dp));
 const pct = (d: Decimal | null): Cell => (d === null ? '' : Number(d.toFixed(6)));
 
-/** Open positions only, largest first. A missing price is left blank, not shown as cost. */
+/**
+ * Open positions only, largest first. With no price on file, value-based
+ * columns are left blank rather than showing cost: cost converted at today's
+ * FX would show a currency move as if it were P&L.
+ */
 export function currentHoldingsRows(result: EngineResult): Cell[][] {
   const date = result.valuation.summary.date;
   const rows = result.valuation.positions
     .filter((p) => !p.closed)
-    .sort((a, b) => b.marketValueSgd.cmp(a.marketValueSgd))
-    .map((p): Cell[] => [
+    .sort((a, b) => Number(a.price.missing) - Number(b.price.missing) || b.marketValueSgd.cmp(a.marketValueSgd))
+    .map((p): Cell[] => {
+      const v = (cell: Cell): Cell => (p.price.missing ? '' : cell);
+      return [
       p.accountId,
       p.symbol,
       p.name,
@@ -77,16 +83,17 @@ export function currentHoldingsRows(result: EngineResult): Cell[][] {
       p.price.missing ? '' : num(p.price.price, 6),
       p.price.missing ? '' : p.price.currency,
       p.price.missing ? '' : p.price.date,
-      p.price.missing ? 'No price on file: valued at cost' : p.price.source,
-      num(p.marketValueSgd),
-      num(p.unrealisedPnlSgd),
-      pct(p.totalCostSgd.isZero() ? null : p.unrealisedPnlSgd.div(p.totalCostSgd)),
+      p.price.missing ? 'No price on file yet' : p.price.source,
+      v(num(p.marketValueSgd)),
+      v(num(p.unrealisedPnlSgd)),
+      v(pct(p.totalCostSgd.isZero() ? null : p.unrealisedPnlSgd.div(p.totalCostSgd))),
       num(p.realisedPnlSgd),
       num(p.dividendsNetSgd),
-      num(p.totalReturnSgd),
-      num(p.lendingValueSgd),
+      v(num(p.totalReturnSgd)),
+      v(num(p.lendingValueSgd)),
       date,
-    ]);
+    ];
+    });
   return [[...CURRENT_HOLDINGS_HEADERS], ...rows];
 }
 

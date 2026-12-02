@@ -26,10 +26,12 @@ describe('Current Holdings tab', () => {
       ['NEWCO', 10],
     ]);
   });
-  it('leaves price blank and says so when none is on file', () => {
+  it('with no price on file, leaves value and P&L blank instead of showing cost', () => {
     const newco = rows.find((x) => x[1] === 'NEWCO')!;
-    expect(newco[11]).toBe('');
-    expect(newco[14]).toBe('No price on file: valued at cost');
+    expect(newco[14]).toBe('No price on file yet');
+    // price, market value, unrealised P&L and %, total return, lending value
+    expect([11, 15, 16, 17, 20, 21].map((i) => newco[i])).toEqual(['', '', '', '', '', '']);
+    expect(newco[9]).toBe(50); // cost is still shown
   });
 });
 
