@@ -34,27 +34,36 @@ describe('time-weighted returns, assets only', () => {
   });
 
   it('a buy is money in, not a gain', () => {
-    expect(day('2026-01-05').flowSgd.toNumber()).toBe(1100);
+    expect(day('2026-01-05').inflowSgd.toNumber()).toBe(1100);
     expect(day('2026-01-05').dailyReturn.toNumber()).toBe(0); // 2200 ÷ (1100 + 1100) − 1
   });
 
   it('a dividend is a gain, then money out', () => {
-    expect(day('2026-01-07').flowSgd.toNumber()).toBe(-40);
-    expect(day('2026-01-07').dailyReturn.toDecimalPlaces(6).toNumber()).toBe(0.016949); // 2400 ÷ (2400 − 40) − 1
+    expect(day('2026-01-07').outflowSgd.toNumber()).toBe(40);
+    expect(day('2026-01-07').dailyReturn.toDecimalPlaces(6).toNumber()).toBe(0.016667); // (2400 + 40) ÷ 2400 − 1
   });
 
   it('a sale is money out, not a loss', () => {
-    expect(day('2026-01-08').flowSgd.toNumber()).toBe(-600);
-    expect(day('2026-01-08').dailyReturn.toNumber()).toBe(0); // 1800 ÷ (2400 − 600) − 1
+    expect(day('2026-01-08').outflowSgd.toNumber()).toBe(600);
+    expect(day('2026-01-08').dailyReturn.toNumber()).toBe(0); // (1800 + 600) ÷ 2400 − 1
   });
 
   it('compounds daily returns; the gain ties back to P&L', () => {
     const all = byPeriod(r.returns, 'All');
-    expect(all.twr.toDecimalPlaces(6).toNumber()).toBe(0.220339); // 1.10 × 1.0909 × 1.0169 − 1
+    expect(all.twr.toDecimalPlaces(6).toNumber()).toBe(0.22); // 1.10 × (12 ÷ 11) × (2440 ÷ 2400) − 1
     expect(all.netFlowsSgd.toNumber()).toBe(460); // 1100 − 40 − 600
     expect(all.gainSgd.toNumber()).toBe(340); // 1800 − 1000 − 460
     // = unrealised 225 + realised 75 + dividends 40
     expect(r.valuation.summary.totalReturnSgd.toNumber()).toBe(340);
+  });
+
+  it('records the sale as a closed trade: proceeds, cost and gain', () => {
+    expect(r.realisedTrades).toHaveLength(1);
+    const s = r.realisedTrades[0]!;
+    expect(s).toMatchObject({ date: '2026-01-08', symbol: 'ACME', closedPosition: false });
+    // avg cost (1000 + 1100) ÷ 200 = 10.50; 50 sold at 12
+    expect([s.quantity, s.salePrice, s.avgCost, s.proceeds, s.cost, s.realised].map(Number)).toEqual([50, 12, 10.5, 600, 525, 75]);
+    expect(s.realisedPct!.toFixed(4)).toBe('0.1429');
   });
 
   it('reports each period, shortened to the cut-off where it reaches back further', () => {

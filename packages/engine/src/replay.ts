@@ -99,6 +99,35 @@ export interface IncomePayment {
   grossSgd: Decimal;
 }
 
+/** One sale (or ILP withdrawal/surrender): what was sold, what it cost and what it made. */
+export interface RealisedTrade {
+  date: ISODate;
+  row: number;
+  accountId: string;
+  symbol: string;
+  /** Units sold; for an ILP, the fraction of the policy withdrawn (1 = surrendered). */
+  quantity: Decimal;
+  /** Sale price per unit (trade value ÷ quantity), in the row's currency. */
+  salePrice: Decimal;
+  /** Average cost per unit of what was sold, in costCurrency. */
+  avgCost: Decimal;
+  currency: Currency;
+  costCurrency: Currency;
+  /** Trade value less fees, in the row's currency. */
+  proceeds: Decimal;
+  /** Average cost of what was sold, in costCurrency. */
+  cost: Decimal;
+  realised: Decimal;
+  proceedsSgd: Decimal;
+  costSgd: Decimal;
+  realisedSgd: Decimal;
+  /** realisedSgd ÷ costSgd. */
+  realisedPct: Decimal | null;
+  fees: Decimal;
+  /** Nothing of the holding is left in this account after the sale. */
+  closedPosition: boolean;
+}
+
 /** A split the engine applied, with what it did to each account. */
 export interface SplitNotice {
   symbol: string;
@@ -202,6 +231,7 @@ export class Replay {
   readonly positions = new Map<string, PositionState>();
   readonly flows: Flow[] = [];
   readonly income: IncomePayment[] = [];
+  readonly sales: RealisedTrade[] = [];
   readonly splits: SplitEvent[];
   readonly splitNotices: SplitNotice[] = [];
   readonly issues: Issue[] = [];
@@ -457,6 +487,8 @@ export class Replay {
           fraction = t.quantity.div(p.quantity);
         }
         const proceeds = tv.minus(t.fees);
+        const soldQty = p.wholeValue ? fraction : t.quantity!;
+        const avgBefore = p.quantity.isZero() ? ZERO : p.cost.div(p.wholeValue ? ONE : p.quantity);
         const { cost, costSgd } = this.removeFraction(p, fraction);
         if (p.wholeValue) {
           if (fraction.eq(1)) p.adjustments = [];
@@ -465,6 +497,26 @@ export class Replay {
         const c = this.toCost(p, proceeds, t.currency, t.date);
         p.realised = p.realised.plus(c.local.minus(cost));
         p.realisedSgd = p.realisedSgd.plus(c.sgd.minus(costSgd));
+        this.sales.push({
+          date: t.date,
+          row: t.row,
+          accountId: t.accountId,
+          symbol: t.symbol,
+          quantity: soldQty,
+          salePrice: tv.div(soldQty),
+          avgCost: avgBefore,
+          currency: t.currency,
+          costCurrency: p.costCurrency,
+          proceeds,
+          cost,
+          realised: c.local.minus(cost),
+          proceedsSgd: c.sgd,
+          costSgd,
+          realisedSgd: c.sgd.minus(costSgd),
+          realisedPct: costSgd.isZero() ? null : c.sgd.minus(costSgd).div(costSgd),
+          fees: t.fees,
+          closedPosition: p.quantity.isZero(),
+        });
         this.flow(t, 'SELL', proceeds.neg(), c.sgd.neg());
         return;
       }

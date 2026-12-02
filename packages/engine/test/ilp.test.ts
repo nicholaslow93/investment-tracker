@@ -33,7 +33,7 @@ describe('ILP valued as a whole', () => {
 
   it('a partial withdrawal takes out its share of cost and books the gain on it', () => {
     expect(day('2026-02-10').valueSgd.toNumber()).toBe(48150);
-    expect(day('2026-02-10').dailyReturn.toNumber()).toBe(0);
+    expect(day('2026-02-10').dailyReturn.toNumber()).toBe(0); // (48,150 + 5,350) ÷ 53,500 − 1
     const p = r.valuation.positions[0]!;
     expect(p.wholeValue).toBe(true);
     expect(p.totalCost.toNumber()).toBe(45900); // 51,000 × 90%
@@ -48,6 +48,8 @@ describe('ILP valued as a whole', () => {
     );
     const p = out.valuation.positions[0]!;
     expect(p.closed).toBe(true);
+    expect(out.realisedTrades[0]).toMatchObject({ closedPosition: true });
+    expect(out.realisedTrades[0]!.quantity.toNumber()).toBe(1);
     expect(p.realisedPnl.toNumber()).toBe(3000);
   });
 });

@@ -123,7 +123,7 @@ the same code can run in Supabase functions, the web Desk and the phone app.
 | `fx.ts` | Dated FX: latest rate on or before the date, direct, inverse or via SGD; a missing rate is an error, never 1.0 |
 | `prices.ts` | Latest price on or before a date, with its date and source; split-adjusted series for charts |
 | `splits.ts` | Splits from the ledger and a corporate-actions feed (ledger wins); as-traded ↔ split-adjusted prices; checks for a price jump with no split on file, or a split with no jump |
-| `replay.ts` | Opening positions, then each transaction in order: quantity, average cost, realised P&L, dividends, money in and out, splits (with a notice per split) |
+| `replay.ts` | Opening positions, then each transaction in order: quantity, average cost, realised P&L, dividends, money in and out, splits (with a notice per split), and a closed-trade record per sale |
 | `valuation.ts` | Market value, unrealised P&L (local and SGD), total return, lending value, Role and Leveraged, per-symbol totals across accounts |
 | `history.ts` | Daily value from the cut-off; time-weighted returns for 1W, 1M, YTD, 1Y, All |
 | `daychange.ts` | 1D per holding and in total, as a broker app shows it |
@@ -137,10 +137,12 @@ Each day from the cut-off:
 2. Value every holding: quantity × latest price on or before the day (ILPs:
    last policy value ± premiums and withdrawals since), converted to SGD at
    the day's FX.
-3. Add up the day's money in and out: buys (+), sales (−), dividends (−).
-4. Day's return = value today ÷ (value yesterday + money in and out today) − 1.
-   Money is treated as arriving at the start of the day, so a buy or a sale
-   is never a gain or a loss, and a dividend is a gain even though it leaves.
+3. Add up the day's money in (buys) and money out (sales, dividends).
+4. Day's return = (value today + money out today) ÷ (value yesterday + money
+   in today) − 1. Money in counts from the start of the day, so a buy is never
+   a gain. Money out counts at the end of the day: sale proceeds and dividends
+   are added back to what the holdings produced. So a 40 dividend on 2,400 is
+   +1.67%, and a sale at an unchanged price is 0%.
 5. Chain the days: growth of 1 SGD since the cut-off.
 
 A period's return compares that chain at its two ends, so the size and timing
@@ -153,6 +155,10 @@ Any period covering both dates is right.
 
 - **Average cost** is weighted average. Buy fees go into cost; a sale books
   realised P&L and leaves the average unchanged.
+- **Closed trades**: each SELL (and ILP withdrawal or surrender) produces a
+  record: quantity, sale price, average cost, proceeds, cost, realised gain
+  in local currency and SGD, and whether the position is now closed. It's
+  computed from the Transactions tab; nothing extra to enter.
 - **SGD**: cost converts at each trade date's FX, market value at the
   valuation date's FX. So SGD P&L includes currency moves, and the local P&L
   shows the price move alone.

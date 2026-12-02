@@ -8,9 +8,13 @@ const ONE = new Decimal(1);
 
 export interface HistoryPoint {
   date: ISODate;
-  /** Holdings plus net cash, end of day, in SGD. */
+  /** Market value of the holdings in view, end of day, in SGD. */
   valueSgd: Decimal;
-  /** Outside money in (+) or out (−) on this day, in SGD. */
+  /** Money in on this day (buys, transfers in), in SGD. */
+  inflowSgd: Decimal;
+  /** Money out on this day (sales, dividends, transfers out), in SGD, as a positive number. */
+  outflowSgd: Decimal;
+  /** inflowSgd − outflowSgd. */
   flowSgd: Decimal;
   /** Time-weighted return for the day. */
   dailyReturn: Decimal;
@@ -19,16 +23,21 @@ export interface HistoryPoint {
 }
 
 /**
- * Daily value from the cut-off to `to`. Each day's return treats that day's
- * flows as arriving at the start of the day:
- *   r = value today / (value yesterday + flows today) − 1
- * so a deposit or withdrawal never shows up as performance.
+ * Daily value from the cut-off to `to`, and each day's return:
+ *
+ *   r = (value today + money out today) ÷ (value yesterday + money in today) − 1
+ *
+ * Money in counts from the start of the day: a buy is in the base it has to
+ * earn on, so buying is never a gain. Money out counts at the end of the day:
+ * a dividend or sale proceeds are added back to what the holdings produced, so
+ * a 40 dividend on 2,400 is +1.67%, and selling is never a loss.
  * The replay is advanced in place; pass a fresh one.
  */
 export function buildHistory(replay: Replay, to: ISODate, scope?: Scope): HistoryPoint[] {
   const include = inScope(scope);
   // Flows are recorded as the replay advances, so they are collected day by day.
-  const flowsByDate = new Map<ISODate, Decimal>();
+  const inByDate = new Map<ISODate, Decimal>();
+  const outByDate = new Map<ISODate, Decimal>();
   const points: HistoryPoint[] = [];
   let seenFlows = 0;
   let prev: HistoryPoint | undefined;
@@ -37,16 +46,26 @@ export function buildHistory(replay: Replay, to: ISODate, scope?: Scope): Histor
     for (; seenFlows < replay.flows.length; seenFlows++) {
       const f = replay.flows[seenFlows]!;
       if (!flowCounts(f, include)) continue;
-      flowsByDate.set(f.date, (flowsByDate.get(f.date) ?? ZERO).plus(f.amountSgd));
+      const map = f.amountSgd.isNeg() ? outByDate : inByDate;
+      map.set(f.date, (map.get(f.date) ?? ZERO).plus(f.amountSgd.abs()));
     }
     const valueSgd = totalValueSgd(replay, d, scope);
     if (!prev) {
-      prev = { date: d, valueSgd, flowSgd: ZERO, dailyReturn: ZERO, index: ONE };
+      prev = { date: d, valueSgd, inflowSgd: ZERO, outflowSgd: ZERO, flowSgd: ZERO, dailyReturn: ZERO, index: ONE };
     } else {
-      const flowSgd = flowsByDate.get(d) ?? ZERO;
-      const base = prev.valueSgd.plus(flowSgd);
-      const dailyReturn = base.gt(0) ? valueSgd.div(base).minus(1) : ZERO;
-      prev = { date: d, valueSgd, flowSgd, dailyReturn, index: prev.index.mul(ONE.plus(dailyReturn)) };
+      const inflowSgd = inByDate.get(d) ?? ZERO;
+      const outflowSgd = outByDate.get(d) ?? ZERO;
+      const base = prev.valueSgd.plus(inflowSgd);
+      const dailyReturn = base.gt(0) ? valueSgd.plus(outflowSgd).div(base).minus(1) : ZERO;
+      prev = {
+        date: d,
+        valueSgd,
+        inflowSgd,
+        outflowSgd,
+        flowSgd: inflowSgd.minus(outflowSgd),
+        dailyReturn,
+        index: prev.index.mul(ONE.plus(dailyReturn)),
+      };
     }
     points.push(prev);
   }

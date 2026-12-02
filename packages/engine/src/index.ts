@@ -1,7 +1,7 @@
 import { buildHistory, periodReturns, type HistoryPoint, type PeriodReturn } from './history.js';
 import { computeDayChange, type DayChange, type DayChangeOptions } from './daychange.js';
 import { dividendReport, type DividendReport } from './dividends.js';
-import { Replay, type SplitNotice } from './replay.js';
+import { Replay, type RealisedTrade, type SplitNotice } from './replay.js';
 import { valueReplay, type Valuation } from './valuation.js';
 import type { ISODate, Issue, Ledger, MarketData, Scope } from './types.js';
 
@@ -19,6 +19,7 @@ export {
   type FlowKind,
   type IncomePayment,
   type SplitNotice,
+  type RealisedTrade,
   type ValueAdjustment,
 } from './replay.js';
 export { dividendReport, type DividendReport, type HoldingIncome, type IncomeBucket, type IncomeRecord, type GroupIncome } from './dividends.js';
@@ -50,6 +51,8 @@ export interface EngineResult {
   returns: PeriodReturn[];
   /** Dividends and coupons by holding, month, year, Role and leverage. */
   dividends: DividendReport;
+  /** Closed trades: every sale with its cost and realised gain, newest first. */
+  realisedTrades: RealisedTrade[];
   /** Every split applied, with each account's quantity before and after. */
   splitNotices: SplitNotice[];
   issues: Issue[];
@@ -87,7 +90,8 @@ export function runEngine(ledger: Ledger, market: MarketData, options: EngineOpt
   const splitNotices = replay.splitNotices
     .map((n) => ({ ...n, accounts: n.accounts.filter((a) => !include || include.has(a.accountId)) }))
     .filter((n) => n.accounts.length > 0 || n.fromFeed);
-  return { cutoff: replay.cutoff, valuation, history, dayChange, returns, dividends, splitNotices, issues: replay.issues };
+  const realisedTrades = replay.sales.filter((s) => !include || include.has(s.accountId)).reverse();
+  return { cutoff: replay.cutoff, valuation, history, dayChange, returns, dividends, realisedTrades, splitNotices, issues: replay.issues };
 }
 
 /** Holdings and summary on a date, without the daily history. */
