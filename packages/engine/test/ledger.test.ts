@@ -32,10 +32,11 @@ describe('parseLedger', () => {
   ]);
 
   const Holdings = rowsFromValues([
-    ['Account ID', 'Symbol', 'Name', 'Asset class', 'Exchange', 'Quote currency', 'Price source', 'Price ticker', 'ISIN', 'Opening quantity', 'Opening avg cost', 'Cost currency', 'Opening total cost', 'As-of date', 'Notes', 'Lending LTV'],
-    ['BRK-A', 'ACME', 'Acme Corp', 'Stock', 'NYSE', 'USD', 'Prices tab', 'ACME', '', '100', '10.00', 'USD', '1,000.00', '31/12/2025', '', '50%'],
-    ['BRK-A', 'USD', 'US dollars', 'Cash', '', 'USD', '', '', '', '500', '', '', '', '2025-12-31', '', ''],
-    ['BRK-A', 'ACME', 'dup', 'Stock', '', 'USD', '', '', '', '1', '1', 'USD', '1', '2025-12-31', '', ''],
+    ['Account ID', 'Symbol', 'Name', 'Asset class', 'Exchange', 'Quote currency', 'Price source', 'Price ticker', 'ISIN', 'Opening quantity', 'Opening avg cost', 'Cost currency', 'Opening total cost', 'As-of date', 'Notes', 'Lending LTV', 'Role', 'Leveraged'],
+    ['BRK-A', 'ACME', 'Acme Corp', 'Stock', 'NYSE', 'USD', 'Prices tab', 'ACME', '', '100', '10.00', 'USD', '1,000.00', '31/12/2025', '', '50%', '', ''],
+    ['BRK-A', 'USD', 'US dollars', 'Cash', '', 'USD', '', '', '', '500', '', '', '', '2025-12-31', '', '', '', ''],
+    ['BRK-A', 'ACME', 'dup', 'Stock', '', 'USD', '', '', '', '1', '1', 'USD', '1', '2025-12-31', '', '', '', ''],
+    ['BRK-A', 'INCFUND', 'Income Fund', 'Unit Trust', '', 'SGD', '', '', '', '1000', '1', 'SGD', '', '2025-12-31', '', '60%', 'income', 'Y'],
   ]);
 
   const Transactions = rowsFromValues([
@@ -45,6 +46,7 @@ describe('parseLedger', () => {
     ['2026-01-07', 'NOPE', 'BUY', 'ACME', '1', '12', '', '', 'USD', '', 'unknown account'],
     ['2026-01-08', 'BRK-A', 'GIFT', 'ACME', '1', '', '', '', 'USD', '', 'unknown type'],
     ['2026-01-09', 'BRK-A', 'transfer in', 'ACME', '1', '10', '', '', 'USD', '', 'lower case type'],
+    ['2026-01-10', 'BRK-A', 'DEPOSIT', '', '', '', '500', '', 'USD', '', 'cash: not tracked'],
   ]);
 
   const Prices = rowsFromValues([
@@ -57,12 +59,21 @@ describe('parseLedger', () => {
 
   it('reads good rows and skips blank ones', () => {
     expect(ledger.accounts).toHaveLength(1);
-    expect(ledger.holdings).toHaveLength(2);
+    expect(ledger.holdings.map((h) => h.symbol)).toEqual(['ACME', 'INCFUND']);
     const acme = ledger.holdings[0]!;
     expect(acme.openingTotalCost.toString()).toBe('1000');
     expect(acme.asOfDate).toBe('2025-12-31');
     expect(acme.lendingLtv.toString()).toBe('0.5');
-    expect(ledger.holdings[1]!.openingQuantity.toString()).toBe('500');
+  });
+
+  it('reads Role (blank = Growth) and Leveraged', () => {
+    expect(ledger.holdings[0]).toMatchObject({ role: 'Growth', leveraged: false });
+    expect(ledger.holdings[1]).toMatchObject({ role: 'Income', leveraged: true });
+  });
+
+  it('skips cash rows and cash-only transaction types with a warning', () => {
+    expect(issues).toContainEqual(expect.objectContaining({ severity: 'warning', where: 'Holdings row 3', message: expect.stringMatching(/Cash rows are not tracked/) }));
+    expect(issues).toContainEqual(expect.objectContaining({ severity: 'warning', where: 'Transactions row 7', message: expect.stringMatching(/DEPOSIT rows are not used/) }));
   });
 
   it('accepts types in any case', () => {

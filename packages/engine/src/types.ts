@@ -12,20 +12,19 @@ export type Currency = string;
 
 export const BASE_CURRENCY: Currency = 'SGD';
 
-export const TRANSACTION_TYPES = [
-  'BUY',
-  'SELL',
-  'DIVIDEND',
-  'INTEREST',
-  'DEPOSIT',
-  'WITHDRAWAL',
-  'FEE',
-  'TRANSFER IN',
-  'TRANSFER OUT',
-  'SPLIT',
-  'FX',
-] as const;
+/**
+ * The tracker follows assets only: no cash balances. Buys are money in,
+ * sales and income are money out.
+ */
+export const TRANSACTION_TYPES = ['BUY', 'SELL', 'DIVIDEND', 'INTEREST', 'TRANSFER IN', 'TRANSFER OUT', 'SPLIT'] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
+
+/** Cash-only types from the earlier design. Rows with these are skipped with a warning. */
+export const IGNORED_TYPES = ['DEPOSIT', 'WITHDRAWAL', 'FX', 'FEE'] as const;
+
+/** What an asset is for. Free text from the Lists tab; blank means Growth. */
+export type Role = string;
+export const DEFAULT_ROLE: Role = 'Growth';
 
 /** Accounts tab. */
 export interface Account {
@@ -59,6 +58,10 @@ export interface Holding {
   notes: string;
   /** Fraction 0..1 a lender will advance against this holding. */
   lendingLtv: Decimal;
+  /** What the asset is for, e.g. Income or Growth. Blank in the Sheet → Growth. */
+  role: Role;
+  /** Funded by borrowing (e.g. an overdraft). The loan itself lives in the net worth engine. */
+  leveraged: boolean;
 }
 
 /** Transactions tab. Quantities and amounts are positive; the type sets direction. */

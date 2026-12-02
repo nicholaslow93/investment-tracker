@@ -34,49 +34,75 @@ it; the database is a synced copy plus everything fetched or computed.
 | Tab | Columns |
 |---|---|
 | Accounts | Account ID, Platform, Owner, Base currency, Account type, Notes |
-| Holdings | Account ID, Symbol, Name, Asset class, Exchange, Quote currency, Price source, Price ticker, ISIN, Opening quantity, Opening avg cost, Cost currency, Opening total cost, As-of date, Notes, Lending LTV |
+| Holdings | Account ID, Symbol, Name, Asset class, Exchange, Quote currency, Price source, Price ticker, ISIN, Opening quantity, Opening avg cost, Cost currency, Opening total cost, As-of date, Notes, Lending LTV, **Role**, **Leveraged** |
 | Check | Tally of Holdings against platform figures at the cut-off |
 | Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes |
 | Prices | Date, Symbol, Price per unit, Currency, Source, Notes |
-| Lists | Platforms, Account types, Asset classes, Price sources, Transaction types, Currencies, Owners |
+| Lists | Platforms, Account types, Asset classes, Price sources, Transaction types, Currencies, Owners, **Roles** |
 
 Holdings has one row per asset per account. Opening quantity and average cost
 are fixed at the cut-off date; later changes come only from Transactions.
 
-Transaction types: BUY, SELL, DIVIDEND, INTEREST, DEPOSIT, WITHDRAWAL, FEE,
-TRANSFER IN, TRANSFER OUT, SPLIT, FX. Dividends are logged net of tax, with
-tax withheld in Fees; reinvested payouts are a DIVIDEND plus a BUY.
+- **Role**: what the asset is for, e.g. Income or Growth. Blank means
+  Growth. It's a label for grouping (value and dividends by Role); changing
+  it later regroups the reports without altering any figure.
+- **Leveraged**: Y if the holding is funded by borrowing (e.g. an
+  overdraft). The loan itself is tracked in the net worth engine.
+
+### Assets only, no cash
+
+The tracker follows assets, not cash. Cash, overdrafts and spending belong to
+the net worth engine. So:
+
+- a **BUY** is money into the portfolio (cost plus fees);
+- a **SELL** is money out (proceeds less fees), with realised P&L booked;
+- a **DIVIDEND** or coupon counts as return, then leaves the portfolio.
+  Where it went afterwards isn't tracked.
+
+Cash rows on Holdings and DEPOSIT, WITHDRAWAL, FX and FEE rows are skipped
+with a warning. Fees on a trade go in that row's Fees column.
 
 ### How each type is logged
 
-Quantities and amounts are always positive; the type sets the direction.
-Cash moves in the row's Currency. Only transactions dated **after** the
-cut-off are applied; anything on or before it is already in the opening
-figures and is skipped with a warning.
+Quantities and amounts are always positive; the type sets the direction. Only
+transactions dated **after** the cut-off are applied; anything on or before it
+is already in the opening figures and is skipped with a warning.
+
+Transaction types: BUY, SELL, DIVIDEND, INTEREST, TRANSFER IN, TRANSFER OUT,
+SPLIT.
 
 | Type | Fill in | Effect |
 |---|---|---|
-| BUY | Symbol, Quantity, Price per unit (or Trade value), Fees | Adds units; cost = trade value + fees. Cash down. |
-| SELL | Symbol, Quantity, Price per unit (or Trade value), Fees | Realised P&L = proceeds − fees − average cost of units sold. Cash up. |
-| DIVIDEND | Symbol, Cash amount (net), Fees (tax withheld) | Income on the holding. Cash up by the net amount. |
-| INTEREST | Cash amount (net), Fees (tax withheld), Symbol if it's a bond's coupon | Income on the holding, or on the account if no Symbol. |
-| DEPOSIT / WITHDRAWAL | Cash amount, Fees | Money in or out. Not counted as performance. |
-| FEE | Cash amount (or Fees), Symbol if it belongs to a holding | Cash down. |
-| TRANSFER OUT / IN | Securities: Symbol, Quantity. Cash: Cash amount, no Quantity | Log both legs **on the same date**. A matched pair carries cost across and isn't money in or out of the portfolio. An unmatched leg counts as money in or out at market value; an unmatched IN takes its cost from Price per unit. |
-| SPLIT | Symbol, Quantity = new shares per old share (2 for 2-for-1, 0.1 for 1-for-10), Date = ex-date. Any one account | Applies to **every** account holding the symbol, at the start of the ex-date (before that day's trades). Logging it again in another account is harmless. Total cost unchanged. |
-| FX | Symbol = currency bought, Quantity = amount bought, Currency = currency sold, Cash amount = amount sold, Fees in the sold currency | Moves cash between currencies in one account. |
+| BUY | Symbol, Quantity, Price per unit (or Trade value), Fees | Adds units; cost = trade value + fees. Money in. |
+| SELL | Symbol, Quantity, Price per unit (or Trade value), Fees | Realised P&L = proceeds − fees − average cost of units sold. Money out. |
+| DIVIDEND | Symbol, Cash amount (net), Fees (tax withheld) | Income on the holding. Reinvested = a DIVIDEND plus a BUY. |
+| INTEREST | Symbol, Cash amount (net), Fees (tax withheld) | A bond's coupon; handled like a dividend. |
+| TRANSFER OUT / IN | Symbol, Quantity | Log both legs **on the same date**. A matched pair carries cost across and isn't money in or out of the portfolio. An unmatched leg counts as money in or out at market value; an unmatched IN takes its cost from Price per unit. |
+| SPLIT | Symbol, Quantity = new shares per old share (2 for 2-for-1, 0.1 for 1-for-10), Date = ex-date. Any one account | Applies to **every** account holding the symbol, at the start of the ex-date. Logging it again in another account is harmless. Total cost unchanged. |
 
-Cash: a Holdings row with Asset class **Cash** sets an account's opening
-balance in that row's Quote currency. Cash then follows every transaction;
-a negative balance is shown as borrowing. A BUY paid for from outside the
-account needs a DEPOSIT first, or the account will show borrowing.
+### ILPs: valued as a whole
+
+Holdings whose Asset class is **ILP** are valued from the policy value you
+enter, because their charges come out of the units and aren't worth logging
+one by one.
+
+- Holdings row: Opening quantity 1, Opening total cost = premiums paid to the
+  cut-off.
+- Prices tab: the total policy value on a date, Source "Manual".
+- Premium paid: BUY with Trade value (no quantity). Partial withdrawal: SELL
+  with Trade value. Full surrender: SELL with Quantity 1 and Trade value.
+- Between your updates, the value is the last one entered plus premiums less
+  withdrawals since. A premium is never shown as a gain, and the policy's
+  charges show up as a lower return when you next enter its value.
+
+### Prices
 
 Prices on the Prices tab are as traded on the day, not adjusted for later
 splits. Fetched history that a source back-adjusts for splits is stored with
 `adjusted` (and the fetch date); the engine turns it back into as-traded
 prices using the known splits. On the same symbol and date, a Prices-tab
 entry wins over a fetched price. A holding with no price on or before the
-date is valued at average cost and flagged.
+date is valued at cost and flagged.
 
 Stock and fund prices are stored for trading days only. That is how the engine
 finds "the last trading day" without an exchange calendar; weekend-dated
@@ -95,14 +121,35 @@ the same code can run in Supabase functions, the web Desk and the phone app.
 |---|---|
 | `ledger.ts` | Sheet rows → checked records; bad rows reported with their row number |
 | `fx.ts` | Dated FX: latest rate on or before the date, direct, inverse or via SGD; a missing rate is an error, never 1.0 |
-| `prices.ts` | Latest price on or before a date, with its date and source |
+| `prices.ts` | Latest price on or before a date, with its date and source; split-adjusted series for charts |
 | `splits.ts` | Splits from the ledger and a corporate-actions feed (ledger wins); as-traded ↔ split-adjusted prices; checks for a price jump with no split on file, or a split with no jump |
-| `replay.ts` | Opening positions, then each transaction in order: quantity, average cost, realised P&L, dividends, cash, transfers, splits |
-| `valuation.ts` | Market value, unrealised P&L (local and SGD), lending value, per-symbol totals across accounts, portfolio summary |
+| `replay.ts` | Opening positions, then each transaction in order: quantity, average cost, realised P&L, dividends, money in and out, splits (with a notice per split) |
+| `valuation.ts` | Market value, unrealised P&L (local and SGD), total return, lending value, Role and Leveraged, per-symbol totals across accounts |
 | `history.ts` | Daily value from the cut-off; time-weighted returns for 1W, 1M, YTD, 1Y, All |
 | `daychange.ts` | 1D per holding and in total, as a broker app shows it |
+| `dividends.ts` | Every payment; by holding, month, year, Role and leverage; trailing and forward yield |
 
-How figures are worked out:
+### How returns are worked out
+
+Each day from the cut-off:
+
+1. Apply that day's splits (start of the ex-date), then its transactions.
+2. Value every holding: quantity × latest price on or before the day (ILPs:
+   last policy value ± premiums and withdrawals since), converted to SGD at
+   the day's FX.
+3. Add up the day's money in and out: buys (+), sales (−), dividends (−).
+4. Day's return = value today ÷ (value yesterday + money in and out today) − 1.
+   Money is treated as arriving at the start of the day, so a buy or a sale
+   is never a gain or a loss, and a dividend is a gain even though it leaves.
+5. Chain the days: growth of 1 SGD since the cut-off.
+
+A period's return compares that chain at its two ends, so the size and timing
+of buys don't distort it. A period's gain = end value − start value − money in
+and out = unrealised + realised P&L + dividends.
+
+On a stock's ex-dividend date its price drops, and the dividend only counts
+when paid, so a daily chart dips on the ex-date and recovers on the pay date.
+Any period covering both dates is right.
 
 - **Average cost** is weighted average. Buy fees go into cost; a sale books
   realised P&L and leaves the average unchanged.
@@ -110,26 +157,26 @@ How figures are worked out:
   valuation date's FX. So SGD P&L includes currency moves, and the local P&L
   shows the price move alone.
 - **Lending value** = market value in SGD × Lending LTV.
-- **Returns** are time-weighted, daily, from the cut-off. Each day's flows
-  count as arriving at the start of the day:
-  `r = value today / (value yesterday + flows today) − 1`. Deposits,
-  withdrawals and unmatched transfers are flows; internal transfers aren't.
-  Looking at some accounts only (`accounts: [...]`), a transfer to an
-  account outside the view becomes a flow.
 - **1D** is measured per holding. Stocks, ETFs and funds: the last trading
   day's move (latest price against the trading day before it), so on a Sunday
   or before Monday's close you see Friday's move, and holidays drop out.
   Crypto: the last 24 hours, weekends included. A price more than 5 days old
-  (manual valuations) shows no move. Change = end value − start value −
-  money traded in the window, with quantities taken from the ledger on each
-  date, so a purchase counts from its buy price and a split isn't a move.
-  Foreign cash adds its FX move over the last weekday.
+  (manual valuations, ILPs between updates) shows no move. Dividends stay
+  out of 1D. Quantities come from the ledger on each date, so a purchase
+  counts from its buy price and a split isn't a move.
 - **Splits**: quantities change on the ex-date; prices are kept as traded,
-  so quantity × price is continuous through a split. `PriceBook.series(…,
-  { adjusted: true })` gives split-adjusted history for charts.
-- Periods: 1W = 7 days, 1M and 1Y = same day a month
-  or year back, YTD = since 31 Dec. A period reaching back past the cut-off is
-  shortened to it and marked `fullPeriod: false`.
+  so quantity × price is continuous through a split. Every split produces a
+  notice listing each account's quantity before and after. A leftover
+  fraction from whole shares (105 → 10.5 on a 1-for-10) is flagged, because
+  brokers pay cash for it: log a SELL of the fraction at the cash paid.
+- **Dividends**: each payment is kept with gross, tax and net, in its own
+  currency and in SGD at the pay date. Forward income = last 12 months,
+  scaled up to a year while there's less than a year of history.
+- Periods: 1W = 7 days, 1M and 1Y = same day a month or year back, YTD = since
+  31 Dec. A period reaching back past the cut-off is shortened to it and
+  marked `fullPeriod: false`. Pass `accounts: [...]` to look at some
+  accounts only; a transfer to an account outside the view then counts as
+  money in or out.
 
 ```
 npm install

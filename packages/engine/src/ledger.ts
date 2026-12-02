@@ -1,6 +1,8 @@
 import { isISODate } from './dates.js';
 import {
+  DEFAULT_ROLE,
   Decimal,
+  IGNORED_TYPES,
   TRANSACTION_TYPES,
   type Account,
   type Holding,
@@ -154,7 +156,11 @@ export function parseLedger(raw: RawLedger): ParseResult {
     const quoteCurrency = text(r, 'Quote currency').toUpperCase();
     const costCurrency = text(r, 'Cost currency').toUpperCase() || quoteCurrency;
     if (!quoteCurrency) return err(where, 'Missing Quote currency');
+    if (isCash) return warn(where, 'Cash rows are not tracked (the tracker follows assets only); skipped');
     const ltv = parseNumber(r['Lending LTV']) ?? new Decimal(0);
+    const roleText = text(r, 'Role');
+    const role = roleText ? roleText.charAt(0).toUpperCase() + roleText.slice(1).toLowerCase() : DEFAULT_ROLE;
+    const leveraged = /^(y|yes|true|1)$/i.test(text(r, 'Leveraged'));
     // Accept 50 as well as 50% / 0.5.
     const lendingLtv = ltv.gt(1) ? ltv.div(100) : ltv;
 
@@ -176,6 +182,8 @@ export function parseLedger(raw: RawLedger): ParseResult {
       asOfDate,
       notes: text(r, 'Notes'),
       lendingLtv,
+      role,
+      leveraged,
     });
   });
 
@@ -193,6 +201,9 @@ export function parseLedger(raw: RawLedger): ParseResult {
     const accountId = text(r, 'Account ID');
     if (!accountIds.has(accountId)) return err(where, `Account ID "${accountId}" is not on the Accounts tab`);
     const type = text(r, 'Type').toUpperCase().replace(/_/g, ' ') as TransactionType;
+    if ((IGNORED_TYPES as readonly string[]).includes(type)) {
+      return warn(where, `${type} rows are not used (the tracker follows assets only, not cash); skipped`);
+    }
     if (!TRANSACTION_TYPES.includes(type)) return err(where, `Unknown Type "${text(r, 'Type')}"`);
     const quantity = parseNumber(r['Quantity']);
     const pricePerUnit = parseNumber(r['Price per unit']);

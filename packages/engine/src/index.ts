@@ -1,6 +1,7 @@
 import { buildHistory, periodReturns, type HistoryPoint, type PeriodReturn } from './history.js';
 import { computeDayChange, type DayChange, type DayChangeOptions } from './daychange.js';
-import { Replay } from './replay.js';
+import { dividendReport, type DividendReport } from './dividends.js';
+import { Replay, type SplitNotice } from './replay.js';
 import { valueReplay, type Valuation } from './valuation.js';
 import type { ISODate, Issue, Ledger, MarketData, Scope } from './types.js';
 
@@ -8,7 +9,19 @@ export * from './types.js';
 export { parseLedger, parseNumber, parseDate, rowsFromValues, type RawLedger, type Row, type ParseResult } from './ledger.js';
 export { FxTable, type FxQuote } from './fx.js';
 export { PriceBook } from './prices.js';
-export { Replay, matchTransfers, tradesEveryDay, type PositionState, type CashState, type Flow, type PositionTrade } from './replay.js';
+export {
+  Replay,
+  matchTransfers,
+  tradesEveryDay,
+  isWholeValue,
+  type PositionState,
+  type Flow,
+  type FlowKind,
+  type IncomePayment,
+  type SplitNotice,
+  type ValueAdjustment,
+} from './replay.js';
+export { dividendReport, type DividendReport, type HoldingIncome, type IncomeBucket, type IncomeRecord, type GroupIncome } from './dividends.js';
 export { collectSplits, splitFactor, toTradedPrice, checkSplitHistory, type SplitSet } from './splits.js';
 export { computeDayChange, type DayChange, type DayChangeBasis, type DayChangeOptions, type PositionDayChange } from './daychange.js';
 export {
@@ -16,7 +29,6 @@ export {
   aggregateBySymbol,
   type Valuation,
   type PositionReport,
-  type CashReport,
   type SymbolTotal,
   type PortfolioSummary,
   type PriceUsed,
@@ -36,6 +48,10 @@ export interface EngineResult {
   dayChange: DayChange;
   /** 1D comes from `dayChange`; 1W to All are time-weighted from the daily history. */
   returns: PeriodReturn[];
+  /** Dividends and coupons by holding, month, year, Role and leverage. */
+  dividends: DividendReport;
+  /** Every split applied, with each account's quantity before and after. */
+  splitNotices: SplitNotice[];
   issues: Issue[];
 }
 
@@ -66,7 +82,12 @@ export function runEngine(ledger: Ledger, market: MarketData, options: EngineOpt
         }
       : r,
   );
-  return { cutoff: replay.cutoff, valuation, history, dayChange, returns, issues: replay.issues };
+  const dividends = dividendReport(replay, valuation.positions, options.date, options);
+  const include = options.accounts ? new Set(options.accounts) : null;
+  const splitNotices = replay.splitNotices
+    .map((n) => ({ ...n, accounts: n.accounts.filter((a) => !include || include.has(a.accountId)) }))
+    .filter((n) => n.accounts.length > 0 || n.fromFeed);
+  return { cutoff: replay.cutoff, valuation, history, dayChange, returns, dividends, splitNotices, issues: replay.issues };
 }
 
 /** Holdings and summary on a date, without the daily history. */

@@ -37,6 +37,26 @@ describe('splits apply across accounts', () => {
   });
 });
 
+describe('split notices', () => {
+  it('reports each account before and after, and flags a fractional leftover', () => {
+    const l = ledger({
+      holdings: [
+        holding({ accountId: 'BRK-A', symbol: 'ACME', quoteCurrency: 'USD', openingQuantity: d(105), openingAvgCost: d(1) }),
+        holding({ accountId: 'BRK-B', symbol: 'ACME', quoteCurrency: 'USD', openingQuantity: d(50), openingAvgCost: d(1) }),
+      ],
+      transactions: [txn('2026-01-07', 'BRK-A', 'SPLIT', { symbol: 'ACME', quantity: d('0.1') })], // 1-for-10 reverse split
+    });
+    const r = runEngine(l, { fx: flatFx }, { date: '2026-01-07' });
+    const n = r.splitNotices[0]!;
+    expect(n).toMatchObject({ symbol: 'ACME', date: '2026-01-07', fromFeed: false });
+    expect(n.accounts.map((a) => [a.accountId, a.before.toNumber(), a.after.toNumber(), a.fraction.toNumber()])).toEqual([
+      ['BRK-A', 105, 10.5, 0.5],
+      ['BRK-B', 50, 5, 0],
+    ]);
+    expect(r.issues).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/105 shares became 10\.5 in BRK-A.*log a SELL of 0\.5/) }));
+  });
+});
+
 describe('history around a split', () => {
   // ACME in SGD, 100 at 10. 2-for-1 on Wed 7 Jan. The feed was backfilled on 20 Jan, so it is split-adjusted.
   const l = ledger({

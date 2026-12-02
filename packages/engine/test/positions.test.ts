@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { valuePortfolio, type PositionReport, type Valuation } from '../src/index.js';
+import { runEngine, valuePortfolio, type PositionReport, type Valuation } from '../src/index.js';
 import { d, flatFx, fxRate, holding, ledger, price, txn } from './fixtures.js';
 
 const pos = (v: Valuation, accountId: string, symbol: string): PositionReport => {
@@ -7,8 +7,6 @@ const pos = (v: Valuation, accountId: string, symbol: string): PositionReport =>
   if (!p) throw new Error(`no position ${accountId} ${symbol}`);
   return p;
 };
-const cash = (v: Valuation, accountId: string, currency: string) =>
-  v.cash.find((c) => c.accountId === accountId && c.currency === currency);
 const s = (x: { toString(): string }) => x.toString();
 
 describe('average cost, realised and unrealised P&L', () => {
@@ -53,15 +51,37 @@ describe('average cost, realised and unrealised P&L', () => {
     expect(s(acme.dividendsNetSgd)).toBe('11.05');
   });
 
+  it('total return = unrealised + realised + dividends', () => {
+    expect(s(acme.totalReturnSgd)).toBe('944.45'); // 778.96 + 154.44 + 11.05
+  });
+
   it('computes lending value as market value × LTV', () => {
     expect(s(acme.lendingValueSgd)).toBe('1248');
   });
 
-  it('moves cash for every trade; a negative balance shows as borrowing', () => {
-    // −651 + 449 + 8.50 = −193.50 USD
-    expect(s(cash(v, 'BRK-A', 'USD')!.amount)).toBe('-193.5');
-    expect(s(v.summary.borrowingSgd)).toBe('251.55');
-    expect(s(v.summary.totalValueSgd)).toBe(s(d(2496).minus('251.55')));
+  it('has no cash: buys are money in, sales money out', () => {
+    // bought 651, sold for 449 → 202 USD net invested
+    expect(s(v.summary.netInvestedSgd)).toBe('262.6');
+    expect(s(v.summary.totalValueSgd)).toBe('2496');
+  });
+});
+
+describe('Role and Leveraged labels', () => {
+  const l = ledger({
+    holdings: [
+      holding({ accountId: 'FUND-C', symbol: 'INCFUND', assetClass: 'Unit Trust', quoteCurrency: 'SGD', openingQuantity: d(1000), openingAvgCost: d(10), role: 'Income', leveraged: true }),
+      holding({ accountId: 'BRK-B', symbol: 'ACME', quoteCurrency: 'SGD', openingQuantity: d(100), openingAvgCost: d(10) }),
+    ],
+    prices: [price('2025-12-31', 'INCFUND', 10, 'SGD'), price('2025-12-31', 'ACME', 20, 'SGD')],
+  });
+  const v = valuePortfolio(l, { fx: flatFx }, { date: '2026-01-05' });
+
+  it('carries the labels onto each holding and sums value by Role and leverage', () => {
+    expect(pos(v, 'FUND-C', 'INCFUND')).toMatchObject({ role: 'Income', leveraged: true });
+    expect(pos(v, 'BRK-B', 'ACME')).toMatchObject({ role: 'Growth', leveraged: false });
+    expect(s(v.summary.valueByRoleSgd['Income']!)).toBe('10000');
+    expect(s(v.summary.valueByRoleSgd['Growth']!)).toBe('2000');
+    expect(s(v.summary.leveragedValueSgd)).toBe('10000');
   });
 });
 
@@ -100,33 +120,10 @@ describe('multi-currency', () => {
     expect(s(pos(v, 'BRK-B', 'NORDCO').marketValueSgd)).toBe('144'); // 1200 SEK × 0.12
     expect(s(v.summary.totalValueSgd)).toBe('1164');
   });
-
-  it('converts cash with an FX transaction', () => {
-    const l = ledger({
-      holdings: [holding({ accountId: 'BRK-A', symbol: 'SGD', assetClass: 'Cash', quoteCurrency: 'SGD', openingQuantity: d(1000) })],
-      // Buy 700 USD for 910 SGD plus 2 SGD fee
-      transactions: [txn('2026-01-05', 'BRK-A', 'FX', { symbol: 'USD', quantity: d(700), cashAmount: d(910), fees: d(2), currency: 'SGD' })],
-    });
-    const v = valuePortfolio(l, { fx: flatFx }, { date: '2026-01-05' });
-    expect(s(cash(v, 'BRK-A', 'USD')!.amount)).toBe('700');
-    expect(s(cash(v, 'BRK-A', 'SGD')!.amount)).toBe('88');
-    expect(s(v.summary.totalValueSgd)).toBe('998');
-  });
 });
 
-describe('splits, reinvested dividends and income', () => {
-  it('a 2-for-1 split doubles quantity and halves average cost', () => {
-    const l = ledger({
-      holdings: [holding({ accountId: 'BRK-A', symbol: 'ACME', quoteCurrency: 'USD', openingQuantity: d(100), openingAvgCost: d(10) })],
-      transactions: [txn('2026-01-05', 'BRK-A', 'SPLIT', { symbol: 'ACME', quantity: d(2) })],
-    });
-    const acme = pos(valuePortfolio(l, { fx: flatFx }, { date: '2026-01-05' }), 'BRK-A', 'ACME');
-    expect(s(acme.quantity)).toBe('200');
-    expect(s(acme.avgCost)).toBe('5');
-    expect(s(acme.totalCost)).toBe('1000');
-  });
-
-  it('a reinvested dividend is a DIVIDEND plus a BUY and leaves cash flat', () => {
+describe('dividends and coupons', () => {
+  it('a reinvested dividend is a DIVIDEND plus a BUY', () => {
     const l = ledger({
       holdings: [holding({ accountId: 'FUND-C', symbol: 'DEMOFUND', quoteCurrency: 'SGD', openingQuantity: d(100), openingAvgCost: d(10) })],
       transactions: [
@@ -138,20 +135,15 @@ describe('splits, reinvested dividends and income', () => {
     const f = pos(v, 'FUND-C', 'DEMOFUND');
     expect(s(f.quantity)).toBe('105');
     expect(s(f.dividendsNet)).toBe('50');
-    expect(cash(v, 'FUND-C', 'SGD')).toBeUndefined(); // nets to zero, so not listed
+    expect(s(v.summary.netInvestedSgd)).toBe('50'); // the BUY; the dividend is income, not a withdrawal
   });
 
-  it('INTEREST and FEE without a holding land on the account’s cash', () => {
+  it('a bond coupon is INTEREST on the holding', () => {
     const l = ledger({
-      transactions: [
-        txn('2026-01-05', 'BRK-B', 'INTEREST', { cashAmount: d(10), currency: 'SGD' }),
-        txn('2026-01-06', 'BRK-B', 'FEE', { cashAmount: d(3), currency: 'SGD' }),
-      ],
+      holdings: [holding({ accountId: 'BRK-B', symbol: 'BOND1', assetClass: 'Bond', quoteCurrency: 'SGD', openingQuantity: d(10), openingAvgCost: d(100) })],
+      transactions: [txn('2026-01-05', 'BRK-B', 'INTEREST', { symbol: 'BOND1', cashAmount: d(15), currency: 'SGD' })],
     });
-    const v = valuePortfolio(l, { fx: flatFx }, { date: '2026-01-06' });
-    expect(s(cash(v, 'BRK-B', 'SGD')!.amount)).toBe('7');
-    expect(s(v.summary.interestSgd)).toBe('10');
-    expect(s(v.summary.feesSgd)).toBe('3');
+    expect(s(pos(valuePortfolio(l, { fx: flatFx }, { date: '2026-01-05' }), 'BRK-B', 'BOND1').dividendsNet)).toBe('15');
   });
 });
 
@@ -188,9 +180,9 @@ describe('same asset in several accounts', () => {
   });
 
   it('an internal transfer is not money in or out for the whole portfolio, but is for one account', () => {
-    expect(s(v.summary.netContributionsSgd)).toBe('0');
+    expect(s(v.summary.netInvestedSgd)).toBe('0');
     const onlyB = valuePortfolio(l, { fx: flatFx }, { date: '2026-01-05', accounts: ['BRK-B'] });
-    expect(s(onlyB.summary.netContributionsSgd)).toBe('624'); // 40 × 12 × 1.30
+    expect(s(onlyB.summary.netInvestedSgd)).toBe('624'); // 40 × 12 × 1.30
     expect(onlyB.positions.every((p) => p.accountId === 'BRK-B')).toBe(true);
   });
 });
@@ -216,7 +208,7 @@ describe('ledger problems are reported, not hidden', () => {
     expect(v.issues[0]!.message).toMatch(/cut-off/);
   });
 
-  it('a BUY with no Holdings row still counts, with a warning', () => {
+  it('a BUY with no Holdings row still counts, as Growth, with a warning', () => {
     const l = ledger({
       holdings: [holding({ accountId: 'BRK-A', symbol: 'ACME', quoteCurrency: 'USD', openingQuantity: d(1), openingAvgCost: d(10) })],
       transactions: [txn('2026-01-05', 'BRK-A', 'BUY', { symbol: 'NEWCO', quantity: d(5), pricePerUnit: d(20) })],
@@ -224,7 +216,7 @@ describe('ledger problems are reported, not hidden', () => {
     const v = valuePortfolio(l, { fx: flatFx }, { date: '2026-01-05' });
     const n = pos(v, 'BRK-A', 'NEWCO');
     expect(s(n.quantity)).toBe('5');
-    expect(n.hasHoldingRow).toBe(false);
+    expect(n).toMatchObject({ hasHoldingRow: false, role: 'Growth', leveraged: false });
     expect(n.price.missing).toBe(true); // no price yet: valued at cost and flagged
     expect(v.issues).toContainEqual(expect.objectContaining({ severity: 'warning', message: expect.stringMatching(/No Holdings row for NEWCO/) }));
   });
@@ -234,8 +226,6 @@ describe('ledger problems are reported, not hidden', () => {
       holdings: [holding({ accountId: 'BRK-A', symbol: 'ACME', quoteCurrency: 'USD', openingQuantity: d(1), openingAvgCost: d(10) })],
       transactions: [txn('2026-01-05', 'BRK-A', 'BUY', { symbol: 'NORDCO', quantity: d(1), pricePerUnit: d(100), currency: 'SEK' })],
     });
-    expect(() => valuePortfolio(l, { fx: [fxRate('2025-12-31', 'USD', '1.3')] }, { date: '2026-01-05' })).toThrow(
-      /Transactions row \d+: No FX rate SEK→SGD/,
-    );
+    expect(() => runEngine(l, { fx: [fxRate('2025-12-31', 'USD', '1.3')] }, { date: '2026-01-05' })).toThrow(/Transactions row \d+: No FX rate SEK→SGD/);
   });
 });

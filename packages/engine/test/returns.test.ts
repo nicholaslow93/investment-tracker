@@ -5,58 +5,76 @@ import { d, flatFx, holding, ledger, price, txn } from './fixtures.js';
 
 const byPeriod = (rs: PeriodReturn[], p: PeriodReturn['period']) => rs.find((r) => r.period === p)!;
 
-describe('time-weighted returns', () => {
-  // ACME (SGD) 100 at 10.00. Up 10%, then a 1,000 deposit, then up 9.09%, then a 500 withdrawal.
+describe('time-weighted returns, assets only', () => {
+  // ACME (SGD) 100 at 10. Up 10%, buy 100 more, up 9.09%, a 40 dividend, then sell 50.
+  // Calendar: Wed 31 Dec, Fri 2 Jan, Mon 5, Tue 6, Wed 7, Thu 8.
+  const trades = [
+    txn('2026-01-05', 'BRK-B', 'BUY', { symbol: 'ACME', quantity: d(100), pricePerUnit: d(11), currency: 'SGD' }),
+    txn('2026-01-07', 'BRK-B', 'DIVIDEND', { symbol: 'ACME', cashAmount: d(40), currency: 'SGD' }),
+    txn('2026-01-08', 'BRK-B', 'SELL', { symbol: 'ACME', quantity: d(50), pricePerUnit: d(12), currency: 'SGD' }),
+  ];
   const l = ledger({
     holdings: [holding({ accountId: 'BRK-B', symbol: 'ACME', quoteCurrency: 'SGD', openingQuantity: d(100), openingAvgCost: d(10) })],
-    transactions: [
-      txn('2026-01-03', 'BRK-B', 'DEPOSIT', { cashAmount: d(1000), currency: 'SGD' }),
-      txn('2026-01-05', 'BRK-B', 'WITHDRAWAL', { cashAmount: d(500), currency: 'SGD' }),
+    transactions: trades,
+    prices: [
+      price('2025-12-31', 'ACME', 10, 'SGD'),
+      price('2026-01-02', 'ACME', 11, 'SGD'),
+      price('2026-01-05', 'ACME', 11, 'SGD'),
+      price('2026-01-06', 'ACME', 12, 'SGD'),
+      price('2026-01-07', 'ACME', 12, 'SGD'),
+      price('2026-01-08', 'ACME', 12, 'SGD'),
     ],
-    prices: [price('2025-12-31', 'ACME', 10, 'SGD'), price('2026-01-02', 'ACME', 11, 'SGD'), price('2026-01-04', 'ACME', 12, 'SGD')],
   });
-  const r = runEngine(l, { fx: flatFx }, { date: '2026-01-05' });
+  const r = runEngine(l, { fx: flatFx }, { date: '2026-01-08' });
+  const day = (date: string) => r.history.find((p) => p.date === date)!;
 
-  it('builds one point a day from the cut-off', () => {
+  it('values the holdings every day from the cut-off', () => {
     expect(r.cutoff).toBe('2025-12-31');
-    expect(r.history.map((p) => p.date)).toEqual(['2025-12-31', '2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05']);
-    expect(r.history.map((p) => p.valueSgd.toNumber())).toEqual([1000, 1000, 1100, 2100, 2200, 1700]);
+    expect(r.history.map((p) => p.valueSgd.toNumber())).toEqual([1000, 1000, 1100, 1100, 1100, 2200, 2400, 2400, 1800]);
   });
 
-  it('does not count deposits or withdrawals as performance', () => {
-    const days = r.history.map((p) => p.dailyReturn.toDecimalPlaces(6).toNumber());
-    expect(days).toEqual([0, 0, 0.1, 0, 0.047619, 0]);
+  it('a buy is money in, not a gain', () => {
+    expect(day('2026-01-05').flowSgd.toNumber()).toBe(1100);
+    expect(day('2026-01-05').dailyReturn.toNumber()).toBe(0); // 2200 ÷ (1100 + 1100) − 1
   });
 
-  it('compounds daily returns over the whole period', () => {
+  it('a dividend is a gain, then money out', () => {
+    expect(day('2026-01-07').flowSgd.toNumber()).toBe(-40);
+    expect(day('2026-01-07').dailyReturn.toDecimalPlaces(6).toNumber()).toBe(0.016949); // 2400 ÷ (2400 − 40) − 1
+  });
+
+  it('a sale is money out, not a loss', () => {
+    expect(day('2026-01-08').flowSgd.toNumber()).toBe(-600);
+    expect(day('2026-01-08').dailyReturn.toNumber()).toBe(0); // 1800 ÷ (2400 − 600) − 1
+  });
+
+  it('compounds daily returns; the gain ties back to P&L', () => {
     const all = byPeriod(r.returns, 'All');
-    // 1.10 × (2200 / 2100) − 1
-    expect(all.twr.toDecimalPlaces(6).toNumber()).toBe(0.152381);
-    expect(all.netFlowsSgd.toNumber()).toBe(500);
-    expect(all.gainSgd.toNumber()).toBe(200); // 1700 − 1000 − 500
+    expect(all.twr.toDecimalPlaces(6).toNumber()).toBe(0.220339); // 1.10 × 1.0909 × 1.0169 − 1
+    expect(all.netFlowsSgd.toNumber()).toBe(460); // 1100 − 40 − 600
+    expect(all.gainSgd.toNumber()).toBe(340); // 1800 − 1000 − 460
+    // = unrealised 225 + realised 75 + dividends 40
+    expect(r.valuation.summary.totalReturnSgd.toNumber()).toBe(340);
   });
 
   it('reports each period, shortened to the cut-off where it reaches back further', () => {
-    // 1D is the last trading day's move. The 3 and 4 Jan prices fall on a weekend and are ignored for a
-    // stock, so on Mon 5 Jan (no Monday price yet) it is Fri 2 Jan (11) against Wed 31 Dec (10).
-    const oneDay = byPeriod(r.returns, '1D');
-    expect(oneDay).toMatchObject({ from: '2025-12-31', fullPeriod: true });
-    expect(oneDay.twr.toNumber()).toBe(0.1);
-    const week = byPeriod(r.returns, '1W');
-    expect(week).toMatchObject({ from: '2025-12-31', fullPeriod: false });
+    expect(byPeriod(r.returns, '1D')).toMatchObject({ from: '2026-01-07', fullPeriod: true });
+    expect(byPeriod(r.returns, '1W')).toMatchObject({ from: '2026-01-01', fullPeriod: true });
     expect(byPeriod(r.returns, 'YTD')).toMatchObject({ from: '2025-12-31', fullPeriod: true });
     expect(byPeriod(r.returns, '1Y').fullPeriod).toBe(false);
     expect(r.returns.map((x) => x.period)).toEqual(['1D', '1W', '1M', 'YTD', '1Y', 'All']);
   });
 
-  it('gives the same return however much money is added', () => {
-    const big = ledger({
-      ...l,
-      transactions: [txn('2026-01-03', 'BRK-B', 'DEPOSIT', { cashAmount: d(1_000_000), currency: 'SGD' }), l.transactions[1]!],
-    });
-    const rb = runEngine(big, { fx: flatFx }, { date: '2026-01-05' });
-    // The deposit sits in cash: it dilutes the percentage move but never counts as gain.
-    expect(byPeriod(rb.returns, 'All').gainSgd.toNumber()).toBe(200);
+  it('the size of a buy doesn’t change the percentage return', () => {
+    const noIncome = (qty: number) =>
+      runEngine(
+        ledger({ ...l, transactions: [txn('2026-01-05', 'BRK-B', 'BUY', { symbol: 'ACME', quantity: d(qty), pricePerUnit: d(11), currency: 'SGD' })] }),
+        { fx: flatFx },
+        { date: '2026-01-08' },
+      );
+    const small = byPeriod(noIncome(100).returns, 'All').twr.toFixed(8);
+    const big = byPeriod(noIncome(100_000).returns, 'All').twr.toFixed(8);
+    expect(big).toBe(small);
   });
 });
 
