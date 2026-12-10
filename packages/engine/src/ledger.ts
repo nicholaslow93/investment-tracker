@@ -3,6 +3,7 @@ import {
   DEFAULT_ROLE,
   Decimal,
   IGNORED_TYPES,
+  normaliseSleeve,
   TRANSACTION_TYPES,
   type Account,
   type Holding,
@@ -131,8 +132,9 @@ export function parseLedger(raw: RawLedger): ParseResult {
     const symbol = text(r, 'Symbol');
     if (!accountId || !symbol) return err(where, 'Missing Account ID or Symbol');
     if (!accountIds.has(accountId)) err(where, `Account ID ${accountId} is not on the Accounts tab`);
-    const key = `${accountId}|${symbol}`;
-    if (seen.has(key)) return err(where, `Duplicate Asset Listing row for ${symbol} in ${accountId}`);
+    const sleeve = normaliseSleeve(text(r, 'Sleeve'));
+    const key = `${accountId}|${symbol}|${sleeve}`;
+    if (seen.has(key)) return err(where, `Duplicate Asset Listing row for ${symbol} in ${accountId}${sleeve ? ` (${sleeve})` : ''}`);
     seen.add(key);
 
     const asOfDate = parseDate(r['As-of date']);
@@ -192,6 +194,7 @@ export function parseLedger(raw: RawLedger): ParseResult {
       role,
       leveraged,
       openingIncome,
+      sleeve,
     });
   });
 
@@ -242,6 +245,7 @@ export function parseLedger(raw: RawLedger): ParseResult {
       currency,
       tradeValue,
       notes: text(r, 'Notes'),
+      sleeve: normaliseSleeve(text(r, 'Sleeve')),
     });
   });
 

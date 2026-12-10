@@ -26,6 +26,23 @@ export const IGNORED_TYPES = ['DEPOSIT', 'WITHDRAWAL', 'FX', 'FEE'] as const;
 export type Role = string;
 export const DEFAULT_ROLE: Role = 'Growth';
 
+/**
+ * A strategy sleeve: a separate pot inside an account with its own
+ * quantity, average cost and P&L (e.g. "Short term", "Lag7"). '' is Core,
+ * the long-term holding. Blank or "Core" in the Sheet both mean Core.
+ */
+export type Sleeve = string;
+export const CORE: Sleeve = '';
+
+export function normaliseSleeve(s: string): Sleeve {
+  const t = s.trim();
+  return /^core$/i.test(t) ? CORE : t;
+}
+
+export function sleeveLabel(s: Sleeve): string {
+  return s === CORE ? 'Core' : s;
+}
+
 /** Accounts tab. */
 export interface Account {
   id: string;
@@ -60,6 +77,8 @@ export interface Holding {
   lendingLtv: Decimal;
   /** What the asset is for, e.g. Income or Growth. Blank in the Sheet → Growth. */
   role: Role;
+  /** Strategy sleeve this opening position belongs to; '' = Core (long-term). */
+  sleeve: Sleeve;
   /** Funded by borrowing (e.g. an overdraft). The loan itself lives in the net worth engine. */
   leveraged: boolean;
   /**
@@ -84,6 +103,8 @@ export interface Transaction {
   currency: Currency;
   tradeValue: Decimal | null;
   notes: string;
+  /** Which sleeve the trade belongs to; '' = Core. */
+  sleeve: Sleeve;
 }
 
 /** A price on a date, from the Prices tab or a price job. */
@@ -147,9 +168,10 @@ export interface Issue {
   message: string;
 }
 
-/** Which accounts to include. Omit for the whole portfolio. */
+/** Which accounts and sleeves to include. Omit either for all. Use '' for Core. */
 export interface Scope {
   accounts?: string[];
+  sleeves?: Sleeve[];
 }
 
 export class EngineError extends Error {

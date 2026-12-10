@@ -13,6 +13,7 @@ import {
   type Ledger,
   type MarketData,
   type Role,
+  type Sleeve,
   type SplitEvent,
   type Transaction,
 } from './types.js';
@@ -35,6 +36,8 @@ export interface PositionState {
   assetClass: string;
   role: Role;
   leveraged: boolean;
+  /** '' = Core. A sleeve keeps its own quantity, cost and P&L. */
+  sleeve: Sleeve;
   quoteCurrency: Currency;
   costCurrency: Currency;
   lendingLtv: Decimal;
@@ -77,6 +80,7 @@ export interface Flow {
   row: number;
   accountId: string;
   symbol: string;
+  sleeve: Sleeve;
   kind: FlowKind;
   /** + into the portfolio, − out of it. */
   amountSgd: Decimal;
@@ -92,6 +96,7 @@ export interface IncomePayment {
   row: number;
   accountId: string;
   symbol: string;
+  sleeve: Sleeve;
   kind: 'DIVIDEND' | 'INTEREST';
   currency: Currency;
   net: Decimal;
@@ -108,6 +113,7 @@ export interface RealisedTrade {
   row: number;
   accountId: string;
   symbol: string;
+  sleeve: Sleeve;
   /** Units sold; for an ILP, the fraction of the policy withdrawn (1 = surrendered). */
   quantity: Decimal;
   /** Sale price per unit (trade value ÷ quantity), in the row's currency. */
@@ -139,11 +145,11 @@ export interface SplitNotice {
   source: string;
   /** True when it came from a corporate-actions feed, not a SPLIT row. */
   fromFeed: boolean;
-  accounts: { accountId: string; before: Decimal; after: Decimal; fraction: Decimal }[];
+  accounts: { accountId: string; sleeve: Sleeve; before: Decimal; after: Decimal; fraction: Decimal }[];
 }
 
-export function positionKey(accountId: string, symbol: string): string {
-  return `${accountId}|${symbol}`;
+export function positionKey(accountId: string, symbol: string, sleeve: Sleeve = ''): string {
+  return `${accountId}|${symbol}|${sleeve}`;
 }
 
 export function isCashHolding(h: Holding): boolean {
@@ -346,8 +352,9 @@ export class Replay {
       throw new Error(`Asset Listing row ${h.row}: ${(e as Error).message}`);
     }
     const wholeValue = isWholeValue(h.assetClass);
-    this.positions.set(positionKey(h.accountId, h.symbol), {
+    this.positions.set(positionKey(h.accountId, h.symbol, h.sleeve ?? ''), {
       ...emptyPosition(h.accountId, h.symbol),
+      sleeve: h.sleeve ?? '',
       name: h.name,
       assetClass: h.assetClass,
       role: h.role || DEFAULT_ROLE,
@@ -366,15 +373,42 @@ export class Replay {
   }
 
   private existing(t: Transaction): PositionState | undefined {
-    return t.symbol ? this.positions.get(positionKey(t.accountId, t.symbol)) : undefined;
+    return t.symbol ? this.positions.get(positionKey(t.accountId, t.symbol, t.sleeve ?? '')) : undefined;
+  }
+
+  /** Every sleeve's position in this account and symbol. */
+  private allSleeves(accountId: string, symbol: string): PositionState[] {
+    return [...this.positions.values()].filter((p) => p.accountId === accountId && p.symbol === symbol);
   }
 
   private positionFor(t: Transaction): PositionState {
     const found = this.existing(t);
     if (found) return found;
+    const sleeve = t.sleeve ?? '';
+    const key = positionKey(t.accountId, t.symbol, sleeve);
+    // A new sleeve takes its details (name, class, currency, role, leverage, LTV) from another
+    // row for the same account and symbol, preferring Core.
+    const sibling = this.allSleeves(t.accountId, t.symbol).sort((a, b) => (a.sleeve === '' ? -1 : b.sleeve === '' ? 1 : 0))[0];
+    if (sibling) {
+      const p: PositionState = {
+        ...emptyPosition(t.accountId, t.symbol),
+        name: sibling.name,
+        assetClass: sibling.assetClass,
+        role: sibling.role,
+        leveraged: sibling.leveraged,
+        quoteCurrency: sibling.quoteCurrency,
+        costCurrency: sibling.costCurrency,
+        lendingLtv: sibling.lendingLtv,
+        wholeValue: sibling.wholeValue,
+        hasHoldingRow: sibling.hasHoldingRow,
+        sleeve,
+      };
+      this.positions.set(key, p);
+      return p;
+    }
     this.warn(t, `No Asset Listing row for ${t.symbol} in ${t.accountId}; treated as priced and costed in ${t.currency}, ${DEFAULT_ROLE}, not leveraged. Add an Asset Listing row to set its details.`);
-    const p: PositionState = { ...emptyPosition(t.accountId, t.symbol), quoteCurrency: t.currency, costCurrency: t.currency };
-    this.positions.set(positionKey(t.accountId, t.symbol), p);
+    const p: PositionState = { ...emptyPosition(t.accountId, t.symbol), quoteCurrency: t.currency, costCurrency: t.currency, sleeve };
+    this.positions.set(key, p);
     return p;
   }
 
@@ -386,12 +420,13 @@ export class Replay {
     this.issues.push({ severity: 'warning', where: `Transactions row ${t.row}`, message });
   }
 
-  private flow(t: Transaction, kind: FlowKind, amount: Decimal, amountSgd?: Decimal, currency: Currency = t.currency): void {
+  private flow(t: Transaction, kind: FlowKind, amount: Decimal, amountSgd?: Decimal, currency: Currency = t.currency, sleeve: Sleeve = t.sleeve ?? ''): void {
     this.flows.push({
       date: t.date,
       row: t.row,
       accountId: t.accountId,
       symbol: t.symbol,
+      sleeve,
       kind,
       amount,
       currency,
@@ -432,7 +467,7 @@ export class Replay {
       const before = p.quantity;
       p.quantity = before.mul(s.ratio);
       const fraction = p.quantity.minus(p.quantity.floor());
-      notice.accounts.push({ accountId: p.accountId, before, after: p.quantity, fraction: before.isInteger() ? fraction : ZERO });
+      notice.accounts.push({ accountId: p.accountId, sleeve: p.sleeve, before, after: p.quantity, fraction: before.isInteger() ? fraction : ZERO });
       if (before.isInteger() && !fraction.isZero()) {
         this.issues.push({
           severity: 'warning',
@@ -509,6 +544,7 @@ export class Replay {
           row: t.row,
           accountId: t.accountId,
           symbol: t.symbol,
+          sleeve: p.sleeve,
           quantity: soldQty,
           salePrice: tv.div(soldQty),
           avgCost: avgBefore,
@@ -533,31 +569,52 @@ export class Replay {
         const net = t.cashAmount ?? t.tradeValue;
         if (net === null) return this.err(t, `${t.type} needs a Cash amount (net of tax)`);
         if (!t.symbol) return this.err(t, `${t.type} needs the Symbol it was paid on`);
-        const p = this.existing(t);
-        if (!p) return this.err(t, `${t.type} on ${t.symbol}, which has never been held in ${t.accountId}`);
-        const tax = t.fees;
-        const n = this.toCost(p, net, t.currency, t.date);
-        const x = this.toCost(p, tax, t.currency, t.date);
-        p.dividendsNet = p.dividendsNet.plus(n.local);
-        p.dividendsNetSgd = p.dividendsNetSgd.plus(n.sgd);
-        p.dividendTax = p.dividendTax.plus(x.local);
-        p.dividendTaxSgd = p.dividendTaxSgd.plus(x.sgd);
-        this.income.push({
-          date: t.date,
-          row: t.row,
-          accountId: t.accountId,
-          symbol: t.symbol,
-          kind: t.type,
-          currency: t.currency,
-          net,
-          tax,
-          gross: net.plus(tax),
-          netSgd: n.sgd,
-          taxSgd: x.sgd,
-          grossSgd: n.sgd.plus(x.sgd),
-        });
-        // Income is paid out of the tracker: it counts as return, then leaves.
-        this.flow(t, t.type, net.neg(), n.sgd.neg());
+        // A row naming a sleeve goes to that sleeve. A row with no sleeve on a holding split
+        // across sleeves is shared by units held; otherwise it goes to Core.
+        let shares: { p: PositionState; share: Decimal }[];
+        if (t.sleeve) {
+          const p = this.existing(t);
+          if (!p) return this.err(t, `${t.type} on ${t.symbol} (${t.sleeve}), which has never been held in ${t.accountId}`);
+          shares = [{ p, share: ONE }];
+        } else {
+          const all = this.allSleeves(t.accountId, t.symbol);
+          if (all.length === 0) return this.err(t, `${t.type} on ${t.symbol}, which has never been held in ${t.accountId}`);
+          const held = all.filter((p) => !p.quantity.isZero());
+          const totalQty = held.reduce((a, p) => a.plus(p.quantity), ZERO);
+          if (held.length > 1) {
+            shares = held.map((p) => ({ p, share: p.quantity.div(totalQty) }));
+          } else {
+            const p = held[0] ?? all.find((x) => x.sleeve === '') ?? all[0]!;
+            shares = [{ p, share: ONE }];
+          }
+        }
+        for (const { p, share } of shares) {
+          const pNet = net.mul(share);
+          const pTax = t.fees.mul(share);
+          const n = this.toCost(p, pNet, t.currency, t.date);
+          const x = this.toCost(p, pTax, t.currency, t.date);
+          p.dividendsNet = p.dividendsNet.plus(n.local);
+          p.dividendsNetSgd = p.dividendsNetSgd.plus(n.sgd);
+          p.dividendTax = p.dividendTax.plus(x.local);
+          p.dividendTaxSgd = p.dividendTaxSgd.plus(x.sgd);
+          this.income.push({
+            date: t.date,
+            row: t.row,
+            accountId: t.accountId,
+            symbol: t.symbol,
+            sleeve: p.sleeve,
+            kind: t.type,
+            currency: t.currency,
+            net: pNet,
+            tax: pTax,
+            gross: pNet.plus(pTax),
+            netSgd: n.sgd,
+            taxSgd: x.sgd,
+            grossSgd: n.sgd.plus(x.sgd),
+          });
+          // Income is paid out of the tracker: it counts as return, then leaves.
+          this.flow(t, t.type, pNet.neg(), n.sgd.neg(), t.currency, p.sleeve);
+        }
         return;
       }
 
@@ -635,6 +692,7 @@ function emptyPosition(accountId: string, symbol: string): PositionState {
     assetClass: '',
     role: DEFAULT_ROLE,
     leveraged: false,
+    sleeve: '',
     quoteCurrency: '',
     costCurrency: '',
     lendingLtv: ZERO,

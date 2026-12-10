@@ -1,5 +1,5 @@
 import type { EngineResult } from './index.js';
-import type { Decimal } from './types.js';
+import { sleeveLabel, type Decimal } from './types.js';
 
 /**
  * The two tabs the tracker writes back to the Sheet. Headers here are the
@@ -8,6 +8,7 @@ import type { Decimal } from './types.js';
 export const CURRENT_HOLDINGS_HEADERS = [
   'Account ID',
   'Symbol',
+  'Sleeve',
   'Name',
   'Asset class',
   'Role',
@@ -36,6 +37,7 @@ export const CLOSED_TRADES_HEADERS = [
   'Date',
   'Account ID',
   'Symbol',
+  'Sleeve',
   'Name',
   'Quantity',
   'Currency',
@@ -72,6 +74,7 @@ export function currentHoldingsRows(result: EngineResult): Cell[][] {
       return [
       p.accountId,
       p.symbol,
+      sleeveLabel(p.sleeve),
       p.name,
       p.assetClass,
       p.role,
@@ -106,6 +109,7 @@ export function closedTradesRows(result: EngineResult): Cell[][] {
     s.date,
     s.accountId,
     s.symbol,
+    sleeveLabel(s.sleeve),
     names.get(`${s.accountId}|${s.symbol}`) ?? '',
     num(s.quantity, 6),
     s.currency,

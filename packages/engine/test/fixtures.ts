@@ -34,6 +34,7 @@ export function holding(h: Partial<Holding> & Pick<Holding, 'accountId' | 'symbo
     role: h.role ?? 'Growth',
     leveraged: h.leveraged ?? false,
     openingIncome: h.openingIncome ?? d(0),
+    sleeve: h.sleeve ?? '',
   };
 }
 
@@ -58,6 +59,7 @@ export function txn(
     tradeValue: null,
     notes: '',
     ...fields,
+    sleeve: fields.sleeve ?? '',
   };
 }
 

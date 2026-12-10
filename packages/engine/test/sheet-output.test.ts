@@ -21,24 +21,24 @@ describe('Current Holdings tab', () => {
   const rows = currentHoldingsRows(r);
   it('lists what is held now: sold-out positions drop off, new buys appear', () => {
     expect(rows[0]![0]).toBe('Account ID');
-    expect(rows.slice(1).map((x) => [x[1], x[6]])).toEqual([
+    expect(rows.slice(1).map((x) => [x[1], x[7]])).toEqual([
       ['ACME', 80],
       ['NEWCO', 10],
     ]);
   });
   it('with no price on file, leaves value and P&L blank instead of showing cost', () => {
     const newco = rows.find((x) => x[1] === 'NEWCO')!;
-    expect(newco[14]).toBe('No price on file yet');
+    expect(newco[15]).toBe('No price on file yet');
     // price, market value, unrealised P&L and %, total return, lending value
-    expect([11, 15, 16, 17, 21, 22].map((i) => newco[i])).toEqual(['', '', '', '', '', '']);
-    expect(newco[9]).toBe(50); // cost is still shown
+    expect([12, 16, 17, 18, 22, 23].map((i) => newco[i])).toEqual(['', '', '', '', '', '']);
+    expect(newco[10]).toBe(50); // cost is still shown
   });
 });
 
 describe('Closed Trades tab', () => {
   const rows = closedTradesRows(r);
   it('has one row per sale, newest first, with realised P&L', () => {
-    expect(rows.slice(1).map((x) => [x[0], x[2], x[4], x[11], x[15]])).toEqual([
+    expect(rows.slice(1).map((x) => [x[0], x[2], x[5], x[12], x[16]])).toEqual([
       ['2026-01-06', 'GLOBEX', 50, -100, 'Y'],
       ['2026-01-05', 'ACME', 20, 100, ''],
     ]);

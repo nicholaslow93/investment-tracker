@@ -2,7 +2,7 @@ import { buildHistory, periodReturns, type HistoryPoint, type PeriodReturn } fro
 import { computeDayChange, type DayChange, type DayChangeOptions } from './daychange.js';
 import { dividendReport, type DividendReport } from './dividends.js';
 import { Replay, type RealisedTrade, type SplitNotice } from './replay.js';
-import { valueReplay, type Valuation } from './valuation.js';
+import { inScope, valueReplay, type Valuation } from './valuation.js';
 import type { ISODate, Issue, Ledger, MarketData, Scope } from './types.js';
 
 export * from './types.js';
@@ -86,11 +86,11 @@ export function runEngine(ledger: Ledger, market: MarketData, options: EngineOpt
       : r,
   );
   const dividends = dividendReport(replay, valuation.positions, options.date, options);
-  const include = options.accounts ? new Set(options.accounts) : null;
+  const include = inScope(options);
   const splitNotices = replay.splitNotices
-    .map((n) => ({ ...n, accounts: n.accounts.filter((a) => !include || include.has(a.accountId)) }))
+    .map((n) => ({ ...n, accounts: n.accounts.filter((a) => include(a.accountId, a.sleeve)) }))
     .filter((n) => n.accounts.length > 0 || n.fromFeed);
-  const realisedTrades = replay.sales.filter((s) => !include || include.has(s.accountId)).reverse();
+  const realisedTrades = replay.sales.filter((s) => include(s.accountId, s.sleeve)).reverse();
   return { cutoff: replay.cutoff, valuation, history, dayChange, returns, dividends, realisedTrades, splitNotices, issues: replay.issues };
 }
 

@@ -14,6 +14,7 @@ export interface IncomeRecord extends IncomePayment {
 export interface HoldingIncome {
   accountId: string;
   symbol: string;
+  sleeve: string;
   name: string;
   role: Role;
   leveraged: boolean;
@@ -87,11 +88,11 @@ function bucket(map: Record<string, IncomeBucket>, key: string, p: IncomeRecord)
  */
 export function dividendReport(replay: Replay, positions: PositionReport[], date: ISODate, scope?: Scope): DividendReport {
   const include = inScope(scope);
-  const labels = new Map(positions.map((p) => [positionKey(p.accountId, p.symbol), p]));
+  const labels = new Map(positions.map((p) => [positionKey(p.accountId, p.symbol, p.sleeve), p]));
   const payments: IncomeRecord[] = replay.income
-    .filter((p) => p.date <= date && include(p.accountId))
+    .filter((p) => p.date <= date && include(p.accountId, p.sleeve))
     .map((p) => {
-      const state = replay.positions.get(positionKey(p.accountId, p.symbol));
+      const state = replay.positions.get(positionKey(p.accountId, p.symbol, p.sleeve));
       return { ...p, role: state?.role ?? 'Growth', leveraged: state?.leveraged ?? false };
     });
 
@@ -102,14 +103,14 @@ export function dividendReport(replay: Replay, positions: PositionReport[], date
   // First date each holding was held: the cut-off if opened then, else its first buy.
   const firstHeld = new Map<string, ISODate>();
   for (const f of replay.flows) {
-    const key = positionKey(f.accountId, f.symbol);
+    const key = positionKey(f.accountId, f.symbol, f.sleeve);
     if ((f.kind === 'BUY' || f.kind === 'TRANSFER IN') && !firstHeld.has(key)) firstHeld.set(key, f.date);
   }
 
   const byHolding: HoldingIncome[] = [];
-  const keys = new Set([...payments.map((p) => positionKey(p.accountId, p.symbol))]);
+  const keys = new Set([...payments.map((p) => positionKey(p.accountId, p.symbol, p.sleeve))]);
   for (const key of keys) {
-    const mine = payments.filter((p) => positionKey(p.accountId, p.symbol) === key);
+    const mine = payments.filter((p) => positionKey(p.accountId, p.symbol, p.sleeve) === key);
     const first = mine[0]!;
     const report = labels.get(key);
     const state = replay.positions.get(key);
@@ -123,6 +124,7 @@ export function dividendReport(replay: Replay, positions: PositionReport[], date
     byHolding.push({
       accountId: first.accountId,
       symbol: first.symbol,
+      sleeve: first.sleeve,
       name: report?.name ?? state?.name ?? '',
       role: first.role,
       leveraged: first.leveraged,

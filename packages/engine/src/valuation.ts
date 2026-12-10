@@ -1,6 +1,6 @@
 import type { FxQuote } from './fx.js';
 import type { Flow, PositionState, Replay } from './replay.js';
-import { BASE_CURRENCY, Decimal, type Currency, type ISODate, type Role, type Scope } from './types.js';
+import { BASE_CURRENCY, Decimal, type Currency, type ISODate, type Role, type Scope, type Sleeve } from './types.js';
 
 const ZERO = new Decimal(0);
 
@@ -21,6 +21,8 @@ export interface PositionReport {
   assetClass: string;
   role: Role;
   leveraged: boolean;
+  /** '' = Core. */
+  sleeve: Sleeve;
   /** Valued as a whole from the policy value you enter (ILPs). */
   wholeValue: boolean;
   quoteCurrency: Currency;
@@ -111,15 +113,17 @@ export interface Valuation {
   summary: PortfolioSummary;
 }
 
-export function inScope(scope: Scope | undefined): (accountId: string) => boolean {
-  if (!scope?.accounts) return () => true;
-  const set = new Set(scope.accounts);
-  return (id) => set.has(id);
+export type Include = (accountId: string, sleeve: Sleeve) => boolean;
+
+export function inScope(scope: Scope | undefined): Include {
+  const accounts = scope?.accounts ? new Set(scope.accounts) : null;
+  const sleeves = scope?.sleeves ? new Set(scope.sleeves) : null;
+  return (id, sleeve) => (!accounts || accounts.has(id)) && (!sleeves || sleeves.has(sleeve));
 }
 
 /** A flow counts for a view unless its matching leg is also in the view. */
-export function flowCounts(f: Flow, include: (id: string) => boolean): boolean {
-  return include(f.accountId) && !(f.counterparty !== undefined && include(f.counterparty));
+export function flowCounts(f: Flow, include: Include): boolean {
+  return include(f.accountId, f.sleeve) && !(f.counterparty !== undefined && include(f.counterparty, f.sleeve));
 }
 
 export function valuePosition(replay: Replay, p: PositionState, date: ISODate): PositionReport {
@@ -145,6 +149,7 @@ export function valuePosition(replay: Replay, p: PositionState, date: ISODate): 
     assetClass: p.assetClass,
     role: p.role,
     leveraged: p.leveraged,
+    sleeve: p.sleeve,
     wholeValue: p.wholeValue,
     quoteCurrency: p.quoteCurrency,
     costCurrency: p.costCurrency,
@@ -221,7 +226,7 @@ export function totalValueSgd(replay: Replay, date: ISODate, scope?: Scope): Dec
   const include = inScope(scope);
   let total = ZERO;
   for (const p of replay.positions.values()) {
-    if (!include(p.accountId) || p.quantity.isZero()) continue;
+    if (!include(p.accountId, p.sleeve) || p.quantity.isZero()) continue;
     total = total.plus(replay.valueSgd(p, date));
   }
   return total;
@@ -231,7 +236,7 @@ export function totalValueSgd(replay: Replay, date: ISODate, scope?: Scope): Dec
 export function valueReplay(replay: Replay, date: ISODate, scope?: Scope): Valuation {
   const include = inScope(scope);
   const positions = [...replay.positions.values()]
-    .filter((p) => include(p.accountId))
+    .filter((p) => include(p.accountId, p.sleeve))
     .map((p) => valuePosition(replay, p, date))
     .filter((p) => !p.closed || !p.realisedPnlSgd.isZero() || !p.dividendsNetSgd.isZero() || !p.openingIncomeSgd.isZero());
   const invested = replay.flows.filter(

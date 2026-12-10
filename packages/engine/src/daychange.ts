@@ -25,6 +25,7 @@ export type DayChangeBasis =
 export interface PositionDayChange {
   accountId: string;
   symbol: string;
+  sleeve: string;
   assetClass: string;
   basis: DayChangeBasis;
   /** Date of the starting price. */
@@ -85,7 +86,7 @@ export function computeDayChange(ledger: Ledger, market: MarketData, end: Replay
     if (!s) {
       const r = new Replay(ledger, market);
       r.advanceTo(at);
-      s = { qty: new Map([...r.positions.values()].map((p) => [positionKey(p.accountId, p.symbol), p.quantity])) };
+      s = { qty: new Map([...r.positions.values()].map((p) => [positionKey(p.accountId, p.symbol, p.sleeve), p.quantity])) };
       snapshots.set(at, s);
     }
     return s;
@@ -93,8 +94,8 @@ export function computeDayChange(ledger: Ledger, market: MarketData, end: Replay
 
   const positions: PositionDayChange[] = [];
   for (const p of end.positions.values()) {
-    if (!include(p.accountId)) continue;
-    const key = positionKey(p.accountId, p.symbol);
+    if (!include(p.accountId, p.sleeve)) continue;
+    const key = positionKey(p.accountId, p.symbol, p.sleeve);
     const crypto = everyDay(p.assetClass);
 
     let basis: DayChangeBasis;
@@ -128,6 +129,7 @@ export function computeDayChange(ledger: Ledger, market: MarketData, end: Replay
             (f) =>
               f.accountId === p.accountId &&
               f.symbol === p.symbol &&
+              f.sleeve === p.sleeve &&
               f.kind !== 'DIVIDEND' &&
               f.kind !== 'INTEREST' &&
               f.date > from &&
@@ -150,6 +152,7 @@ export function computeDayChange(ledger: Ledger, market: MarketData, end: Replay
     positions.push({
       accountId: p.accountId,
       symbol: p.symbol,
+      sleeve: p.sleeve,
       assetClass: p.assetClass,
       basis,
       from,

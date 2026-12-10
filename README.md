@@ -34,14 +34,14 @@ it; the database is a synced copy plus everything fetched or computed.
 | Tab | Columns |
 |---|---|
 | Accounts | Account ID, Platform, Owner, Base currency, Account type, Notes |
-| Asset Listing | Account ID, Symbol, Name, Asset class, Exchange, Quote currency, Price source, Price ticker, ISIN, Opening quantity, Opening avg cost, Cost currency, Opening total cost, As-of date, Notes, Lending LTV, **Role**, **Leveraged**, **Income before cut-off** |
-| Current Holdings | **Written by the tracker.** Account ID, Symbol, Name, Asset class, Role, Leveraged, Quantity, Avg cost, Cost currency, Total cost, Total cost (SGD), Price, Price currency, Price date, Price source, Market value (SGD), Unrealised P&L (SGD), Unrealised P&L %, Realised P&L (SGD), Dividends net (SGD), Income before cut-off (SGD), Total return (SGD), Lending value (SGD), As of |
-| Closed Trades | **Written by the tracker.** Date, Account ID, Symbol, Name, Quantity, Currency, Sale price, Proceeds, Cost currency, Avg cost, Cost, Realised P&L, Realised P&L (SGD), Realised %, Fees, Position closed, Transactions row |
+| Asset Listing | Account ID, Symbol, Name, Asset class, Exchange, Quote currency, Price source, Price ticker, ISIN, Opening quantity, Opening avg cost, Cost currency, Opening total cost, As-of date, Notes, Lending LTV, **Role**, **Leveraged**, **Income before cut-off**, **Sleeve** |
+| Current Holdings | **Written by the tracker.** Account ID, Symbol, Sleeve, Name, Asset class, Role, Leveraged, Quantity, Avg cost, Cost currency, Total cost, Total cost (SGD), Price, Price currency, Price date, Price source, Market value (SGD), Unrealised P&L (SGD), Unrealised P&L %, Realised P&L (SGD), Dividends net (SGD), Income before cut-off (SGD), Total return (SGD), Lending value (SGD), As of |
+| Closed Trades | **Written by the tracker.** Date, Account ID, Symbol, Sleeve, Name, Quantity, Currency, Sale price, Proceeds, Cost currency, Avg cost, Cost, Realised P&L, Realised P&L (SGD), Realised %, Fees, Position closed, Transactions row |
 | Check | Tally of Asset Listing against platform figures at the cut-off |
-| Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes |
+| Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes, **Sleeve** |
 | Prices | Date, Symbol, Price per unit, Currency, Source, Notes |
 | FX | Date, Currency, Rate to SGD, Source, Notes. Columns H:I hold a live GOOGLEFINANCE block the tracker doesn't read |
-| Lists | Platforms, Account types, Asset classes, Price sources, Transaction types, Currencies, Owners, **Roles** |
+| Lists | Platforms, Account types, Asset classes, Price sources, Transaction types, Currencies, Owners, Roles, **Sleeves** |
 
 **You type** what happened (Transactions), what an asset is (Asset Listing)
 and prices that no feed covers (Prices). **The tracker writes** where you
@@ -62,6 +62,15 @@ there and here together.
   it later regroups the reports without altering any figure.
 - **Leveraged**: Y if the holding is funded by borrowing (e.g. an
   overdraft). The loan itself is tracked in the net worth engine.
+- **Sleeve** (Asset Listing and Transactions): a strategy pot inside an
+  account. Blank or "Core" is the long-term holding; others (Short term,
+  Lag7) keep their own quantity, average cost and realised P&L, so a
+  short-term lot never blends into the long-term average. A holding is
+  identified by account + symbol + sleeve. A SELL comes out of the sleeve on
+  its row (blank = Core). A new sleeve takes its details from the account's
+  Core row for that symbol. A dividend with no sleeve on a holding split
+  across sleeves is shared by units held. Pass `sleeves: [...]` (with `''`
+  for Core) to view some sleeves only; the whole portfolio is unchanged.
 - **Income before cut-off**: total dividends or distributions received on
   the holding before the cut-off, after tax, in its cost currency. It counts
   towards the holding's total return since purchase (so a distributing
@@ -239,10 +248,7 @@ npm run typecheck
 
 ## Open design items
 
-- **Strategy sleeves.** Some holdings belong to a separate strategy tracker
-  (its own artifact with its own signals, positions and performance). Needs
-  one data flow so a strategy trade is entered once and shows up in both:
-  the full portfolio here and the strategy's own tracker. To work out: how a
-  holding is tagged to a strategy (e.g. a Strategy column in Asset Listing and
-  Transactions), which side is the source of truth, and how pending strategy
-  signals (a rotation not yet executed) are shown.
+- **Strategy sleeves.** Done for the tracker: the Sleeve column (Core,
+  Short term, Lag7) keeps each strategy's lots apart. Still open: one data
+  flow with the separate Lag7 Tracker, so a Lag7 trade is entered once and
+  shows in both, and how pending strategy signals are shown.
