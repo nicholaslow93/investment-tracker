@@ -129,7 +129,7 @@ The FX tab is a dated log of rates to SGD: one row per currency per day,
 with its source. The engine reads only this log (and, for gaps, rates passed
 in from a feed; the tab wins on the same date). A live block beside it (H:I)
 lists every non-SGD currency in Asset Listing with GOOGLEFINANCE's live rate.
-`sheets/fx-snapshot.gs`, installed once in the Sheet's Apps Script, copies
+`sheets/daily-snapshot.gs`, installed once in the Sheet's Apps Script, copies
 the live block into the log as fixed values each weekday at about 7am
 Singapore time. Live formulas are never read directly: they change all day,
 so past figures wouldn't reproduce.
@@ -139,6 +139,17 @@ for SGD conversion, so dates before the snapshot started are backfilled from
 Alpha Vantage daily closes (Source "Alpha Vantage").
 
 ### Prices
+
+Market prices come from a live GOOGLEFINANCE block on the Prices tab
+(columns H:O): every Market or CoinGecko holding in Asset Listing, its
+GOOGLEFINANCE code (US tickers prefixed with their exchange, e.g. BATS:ARKK,
+because an unprefixed code can match the wrong security; .HK → HKG:, .L →
+LON:, .ST → STO:, crypto → CURRENCY:<symbol>USD), live price, currency and last
+trade time. The same daily snapshot copies them into the price log (A:F,
+Source "GOOGLEFINANCE"), dated by each price's own last-trade date, so a US
+close read at 7am Singapore time is logged under its US trading day. This is
+a stopgap until Phase 2's price job (IBKR, then Webull, then Alpha Vantage).
+GOOGLEFINANCE doesn't cover SGX listings; those need another source.
 
 Prices on the Prices tab are as traded on the day, not adjusted for later
 splits. Fetched history that a source back-adjusts for splits is stored with
