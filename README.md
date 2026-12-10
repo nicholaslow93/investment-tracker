@@ -38,7 +38,7 @@ it; the database is a synced copy plus everything fetched or computed.
 | Current Holdings | **Written by the tracker.** Account ID, Symbol, Sleeve, Name, Asset class, Role, Leveraged, Quantity, Avg cost, Cost currency, Total cost, Total cost (SGD), Price, Price currency, Price date, Price source, Market value (SGD), Unrealised P&L (SGD), Unrealised P&L %, Realised P&L (SGD), Dividends net (SGD), Income before cut-off (SGD), Total return (SGD), Lending value (SGD), As of |
 | Closed Trades | **Written by the tracker.** Date, Account ID, Symbol, Sleeve, Name, Quantity, Currency, Sale price, Proceeds, Cost currency, Avg cost, Cost, Realised P&L, Realised P&L (SGD), Realised %, Fees, Position closed, Transactions row |
 | Check | Tally of Asset Listing against platform figures at the cut-off |
-| Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes, **Sleeve** |
+| Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes, **Sleeve**, then two formula columns the engine doesn't read: Realised P&L, Realised P&L (SGD), each a lookup of the SELL's line on Closed Trades by row number |
 | Prices | Date, Symbol, Price per unit, Currency, Source, Notes |
 | FX | Date, Currency, Rate to SGD, Source, Notes. Columns H:I hold a live GOOGLEFINANCE block the tracker doesn't read |
 | Lists | Platforms, Account types, Asset classes, Price sources, Transaction types, Currencies, Owners, Roles, **Sleeves** |
