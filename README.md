@@ -162,6 +162,12 @@ Stock and fund prices are stored for trading days only. That is how the engine
 finds "the last trading day" without an exchange calendar; weekend-dated
 records are ignored for anything but crypto.
 
+A trade's Date is the **exchange's trade date** (the contract note's trade
+date), not the Singapore calendar date. Prices are dated by the exchange's
+close, so the trade has to sit on the same calendar. Singapore is ahead of New
+York, so a US fill at 02:00 SGT on 3 Dec is dated 2 Dec. Getting it wrong
+moves return between days; realised P&L and the total gain don't change.
+
 Dates can be ISO (2026-01-31) or day-first (31/01/2026). Percentages for
 Lending LTV can be 50%, 0.5 or 50.
 
