@@ -5,6 +5,8 @@ export interface SheetPort {
   /** Writes values as-is (numbers stay numbers, text stays text). Formatting is untouched. */
   write(data: { range: string; values: (string | number)[][] }[]): Promise<void>;
   clear(ranges: string[]): Promise<void>;
+  /** Adds rows after the last row of the table at `range` (raw values). */
+  append(range: string, values: (string | number)[][]): Promise<void>;
 }
 
 const BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -44,5 +46,11 @@ export class SheetsApi implements SheetPort {
   async clear(ranges: string[]): Promise<void> {
     if (ranges.length === 0) return;
     await this.call('/values:batchClear', { method: 'POST', body: { ranges } });
+  }
+
+  async append(range: string, values: (string | number)[][]): Promise<void> {
+    if (values.length === 0) return;
+    const q = new URLSearchParams({ valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS' });
+    await this.call(`/values/${encodeURIComponent(range)}:append?${q}`, { method: 'POST', body: { values } });
   }
 }

@@ -1,7 +1,7 @@
 // Made-up data only. No real holdings, accounts or people.
 import { describe, expect, it } from 'vitest';
 import { CURRENT_HOLDINGS_HEADERS, CLOSED_TRADES_HEADERS } from '@tracker/engine';
-import { syncSheet, todayInSingapore, type SheetPort } from '../src/index.js';
+import { appendRunLog, failedRunLogRow, RUN_LOG_HEADERS, runLogRow, singaporeTimestamp, syncSheet, todayInSingapore, type SheetPort } from '../src/index.js';
 
 type Values = (string | number)[][];
 
@@ -46,6 +46,8 @@ class FakeSheet implements SheetPort {
   reads: string[] = [];
   writes: { range: string; values: Values }[] = [];
   clears: string[] = [];
+  appends: { range: string; values: Values }[] = [];
+  failAppend = false;
   constructor(private readonly data: Record<string, Values>) {}
   async read(ranges: string[]) {
     this.reads.push(...ranges);
@@ -56,6 +58,10 @@ class FakeSheet implements SheetPort {
   }
   async clear(ranges: string[]) {
     this.clears.push(...ranges);
+  }
+  async append(range: string, values: Values) {
+    if (this.failAppend) throw new Error('Unable to parse range');
+    this.appends.push({ range, values });
   }
 }
 
@@ -147,5 +153,56 @@ describe('sheet sync', () => {
   it('dates "as of" by the Singapore calendar', () => {
     expect(todayInSingapore(new Date('2026-01-05T16:30:00Z'))).toBe('2026-01-06'); // 00:30 SGT
     expect(todayInSingapore(new Date('2026-01-05T15:30:00Z'))).toBe('2026-01-05'); // 23:30 SGT
+  });
+});
+
+const logCol = (h: (typeof RUN_LOG_HEADERS)[number]) => RUN_LOG_HEADERS.indexOf(h);
+const at = new Date('2026-01-05T23:45:00Z'); // 07:45 SGT on 6 Jan
+
+describe('run log', () => {
+  it('records a written run: counts, no amounts', async () => {
+    const sheet = new FakeSheet(tabs());
+    const r = await syncSheet(sheet, { date: '2026-01-06' });
+    const row = runLogRow(r, { now: at, dryRun: false });
+    expect(row).toEqual(['2026-01-06 07:45', '2026-01-06', 'Write', 'Written', 2, 1, 'BRK-A WIDGET', 0, 0, '']);
+    expect(await appendRunLog(sheet, row)).toBeNull();
+    expect(sheet.appends).toEqual([{ range: "'Run log'!A:J", values: [row] }]);
+  });
+
+  it('records a blocked run with the reason first', async () => {
+    const t = tabs();
+    t['FX!A:E']!.push(['2026-01-05', 'USD', '1.31', '']);
+    const r = await syncSheet(new FakeSheet(t), { date: '2026-01-06' });
+    const row = runLogRow(r, { now: at, dryRun: false });
+    expect(row[logCol('Result')]).toBe('Blocked');
+    expect(row[logCol('Errors')]).toBe(1);
+    expect(String(row[logCol('Details')])).toMatch(/^1 error in the ledger.*; FX row 3: Missing Source/);
+  });
+
+  it('records a dry run as such', async () => {
+    const r = await syncSheet(new FakeSheet(tabs()), { date: '2026-01-06', dryRun: true });
+    const row = runLogRow(r, { now: at, dryRun: true });
+    expect(row.slice(2, 4)).toEqual(['Dry run', 'Dry run']);
+  });
+
+  it('records a run that crashed, with the message', () => {
+    const row = failedRunLogRow(new Error('Sheets API GET /values:batchGet failed: 403 PERMISSION_DENIED'), { now: at, dryRun: false, date: '2026-01-06' });
+    expect(row[logCol('Result')]).toBe('Failed');
+    expect(row[logCol('Details')]).toMatch(/403 PERMISSION_DENIED/);
+  });
+
+  it('keeps Details short', () => {
+    const row = failedRunLogRow(new Error('x'.repeat(2000)), { now: at, dryRun: false, date: '2026-01-06' });
+    expect(String(row[logCol('Details')]).length).toBe(500);
+  });
+
+  it("a Run log problem is reported, not thrown", async () => {
+    const sheet = new FakeSheet(tabs());
+    sheet.failAppend = true;
+    expect(await appendRunLog(sheet, ['x'])).toMatch(/Run log tab: Unable to parse range/);
+  });
+
+  it('stamps runs in Singapore time', () => {
+    expect(singaporeTimestamp(new Date('2026-01-05T16:05:00Z'))).toBe('2026-01-06 00:05');
   });
 });

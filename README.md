@@ -41,6 +41,7 @@ it; the database is a synced copy plus everything fetched or computed.
 | Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes, **Sleeve**, then two formula columns the engine doesn't read: Realised P&L, Realised P&L (SGD), each a lookup of the SELL's line on Closed Trades by row number |
 | Prices | Date, Symbol, Price per unit, Currency, Source, Notes |
 | FX | Date, Currency, Rate to SGD, Source, Notes. Columns H:I hold a live GOOGLEFINANCE block the tracker doesn't read |
+| Run log | **Written by the tracker**, one row per run: Run at (SGT), As of, Mode, Result (Written, Dry run, Blocked, Failed), Holdings, Closed trades, No price, Errors, Warnings, Details. Counts and messages only, never amounts |
 | Lists | Platforms, Account types, Asset classes, Price sources, Transaction types, Currencies, Owners, Roles, **Sleeves** |
 
 **You type** what happened (Transactions), what an asset is (Asset Listing)
@@ -273,6 +274,25 @@ Warnings and holdings with no price are reported but don't block the write.
 The run prints counts and issues only, never amounts, so its logs are safe
 to keep.
 
+Every run, including one that failed or was blocked, adds a line to the
+**Run log** tab, so that tab is the place to check that the morning ran.
+
+### The morning run
+
+`.github/workflows/morning-sync.yml` runs the sync on GitHub every day at
+07:45 SGT (GitHub can start a few minutes late). That's after the 06:37 IBKR
+price task and the 07:00 Apps Script snapshot. A run that didn't update the
+Sheet (blocked or failed) shows as failed on GitHub, and GitHub emails you.
+
+It needs two repository secrets (Settings > Secrets and variables > Actions):
+`SHEET_ID` and `GOOGLE_SERVICE_ACCOUNT_JSON` (the key file's contents, pasted
+whole). Scheduled runs only start from the default branch (`main`).
+
+To run it by hand: Actions > Morning sync > Run workflow. "Dry run" is ticked
+by default, which computes and logs but leaves the two tabs alone.
+
+Locally:
+
 ```
 npm run sync -w @tracker/sync -- --dry-run          # compute and report, write nothing
 npm run sync -w @tracker/sync                       # write the two tabs
@@ -295,7 +315,7 @@ npm run sync -w @tracker/sync -- --date 2026-12-31  # value as of another date
 |---|---|---|
 | 0 | Data-entry Sheet, opening positions loaded and tallied | Done |
 | 1 | Engine: holdings, cost, P&L, dividends, FX, returns, tested on made-up data | Done |
-| 2 | Sheet sync (2a done), morning job, price jobs; database moved to Phase 3 | In progress |
+| 2 | Sheet sync, morning job and Run log (2a, 2b done); price cross-check by the IBKR task; database moved to Phase 3 | In progress |
 | 3 | Database, then Web Desk: live prices, holdings, allocation, 1D to All charts | |
 | 4 | iPhone app (installable web app first) | |
 | 5 | Native iOS widget | |

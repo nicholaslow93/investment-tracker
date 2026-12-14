@@ -74,6 +74,16 @@ describe('Sheets API client', () => {
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ valueInputOption: 'RAW', data: [{ range: 'X!A2:B2', values: [['700', 1.5]] }] });
   });
 
+  it('appends raw rows after the table', async () => {
+    const { fn, calls } = fakeFetch(() => ({}));
+    await new SheetsApi('SHEET', token, fn).append("'Run log'!A:J", [['a', 1]]);
+    const url = new URL(calls[0]!.url);
+    expect(decodeURIComponent(url.pathname)).toBe("/v4/spreadsheets/SHEET/values/'Run log'!A:J:append");
+    expect(url.searchParams.get('valueInputOption')).toBe('RAW');
+    expect(url.searchParams.get('insertDataOption')).toBe('INSERT_ROWS');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ values: [['a', 1]] });
+  });
+
   it('skips empty writes and clears, and surfaces API errors', async () => {
     const { fn, calls } = fakeFetch(() => 'PERMISSION_DENIED', 403);
     const api = new SheetsApi('SHEET', token, fn);
