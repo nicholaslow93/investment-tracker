@@ -250,14 +250,53 @@ npm test           # all tests, made-up data only
 npm run typecheck
 ```
 
+## Sync
+
+`packages/sync` connects the engine to the Sheet. One run:
+
+1. reads the ledger tabs (Accounts, Asset Listing, Transactions A:L,
+   Prices A:F, FX A:E; the live GOOGLEFINANCE blocks and formula columns
+   are not read);
+2. runs the engine as of today in Singapore;
+3. rewrites Current Holdings and Closed Trades below their header rows and
+   clears any rows left over from a longer previous run. Values only:
+   formatting, widths and filters are never touched.
+
+It writes nothing, and the tabs keep the last good run, when:
+
+- a header row on either output tab no longer matches the engine's columns
+  (the contract above), or
+- any error was found: a bad ledger row, a price or FX rate without a
+  source, a missing FX rate.
+
+Warnings and holdings with no price are reported but don't block the write.
+The run prints counts and issues only, never amounts, so its logs are safe
+to keep.
+
+```
+npm run sync -w @tracker/sync -- --dry-run          # compute and report, write nothing
+npm run sync -w @tracker/sync                       # write the two tabs
+npm run sync -w @tracker/sync -- --date 2026-12-31  # value as of another date
+```
+
+### One-off Google setup
+
+1. In Google Cloud, create a project and enable the **Google Sheets API**.
+2. Create a **service account** (no roles needed) and add a **JSON key**.
+   The key is a password: keep it out of the repo, chat and email.
+3. Share the Sheet with the service account's email as **Editor**. It can
+   then reach that Sheet and nothing else of yours.
+4. Set `SHEET_ID` and the key as in `.env.example`: locally in `.env`, or as
+   GitHub Actions secrets for the scheduled run.
+
 ## Roadmap
 
 | Phase | Deliverable | Status |
 |---|---|---|
 | 0 | Data-entry Sheet, opening positions loaded and tallied | Done |
 | 1 | Engine: holdings, cost, P&L, dividends, FX, returns, tested on made-up data | Done |
-| 2 | Database schema, Sheet sync, price jobs | Next |
-| 3 | Web Desk: live prices, holdings, allocation, 1D to All charts | |
+| 2 | Sheet sync (2a done), morning job, price jobs; database moved to Phase 3 | In progress |
+| 3 | Database, then Web Desk: live prices, holdings, allocation, 1D to All charts | |
 | 4 | iPhone app (installable web app first) | |
 | 5 | Native iOS widget | |
 | 6 | Recurring jobs: NAV refresh, trade logging, valuation prompts | |

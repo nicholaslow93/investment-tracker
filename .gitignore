@@ -3,6 +3,10 @@
 .env.*
 !.env.example
 
+# Google service account keys
+*service-account*.json
+credentials*.json
+
 # Real data exports must never be committed
 *.csv
 *.xlsx

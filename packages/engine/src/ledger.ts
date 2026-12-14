@@ -30,15 +30,22 @@ export interface RawLedger {
   FX?: Row[];
 }
 
-/** Sheets API `values` (first row is the header) to keyed rows. Blank rows are dropped. */
+/** Key holding a row's line number in the Sheet, set by `rowsFromValues`. */
+export const SHEET_ROW = '__sheetRow';
+
+/**
+ * Sheets API `values` (first row is the header) to keyed rows. Blank rows are
+ * dropped, but each row keeps its real line number in the Sheet, so error
+ * messages and the Closed Trades "Transactions row" still point at the right line.
+ */
 export function rowsFromValues(values: unknown[][]): Row[] {
   const [header, ...body] = values;
   if (!header) return [];
   const keys = header.map((h) => String(h ?? '').trim());
   const out: Row[] = [];
-  for (const line of body) {
+  for (const [n, line] of body.entries()) {
     if (!line.some((v) => String(v ?? '').trim() !== '')) continue;
-    const row: Row = {};
+    const row: Row = { [SHEET_ROW]: n + 2 };
     keys.forEach((k, i) => {
       if (k) row[k] = line[i];
     });
@@ -46,6 +53,9 @@ export function rowsFromValues(values: unknown[][]): Row[] {
   }
   return out;
 }
+
+/** The row's line in the Sheet: kept by `rowsFromValues`, else its position under the header. */
+const sheetRow = (r: Row, i: number): number => (typeof r[SHEET_ROW] === 'number' ? (r[SHEET_ROW] as number) : i + 2);
 
 function text(row: Row, key: string): string {
   const v = row[key];
@@ -109,7 +119,7 @@ export function parseLedger(raw: RawLedger): ParseResult {
 
   const accounts: Account[] = [];
   raw.Accounts.forEach((r, i) => {
-    const where = `Accounts row ${i + 2}`;
+    const where = `Accounts row ${sheetRow(r, i)}`;
     const id = text(r, 'Account ID');
     if (!id) return err(where, 'Missing Account ID');
     accounts.push({
@@ -126,7 +136,7 @@ export function parseLedger(raw: RawLedger): ParseResult {
   const holdings: Holding[] = [];
   const seen = new Set<string>();
   (raw['Asset Listing'] ?? raw.Holdings ?? []).forEach((r, i) => {
-    const row = i + 2;
+    const row = sheetRow(r, i);
     const where = `Asset Listing row ${row}`;
     const accountId = text(r, 'Account ID');
     const symbol = text(r, 'Symbol');
@@ -205,7 +215,7 @@ export function parseLedger(raw: RawLedger): ParseResult {
 
   const transactions: Transaction[] = [];
   raw.Transactions.forEach((r, i) => {
-    const row = i + 2;
+    const row = sheetRow(r, i);
     const where = `Transactions row ${row}`;
     const date = parseDate(r['Date']);
     if (!date) return err(where, 'Missing or unreadable Date');
@@ -251,7 +261,7 @@ export function parseLedger(raw: RawLedger): ParseResult {
 
   const prices: PriceRecord[] = [];
   raw.Prices.forEach((r, i) => {
-    const where = `Prices row ${i + 2}`;
+    const where = `Prices row ${sheetRow(r, i)}`;
     const date = parseDate(r['Date']);
     const symbol = text(r, 'Symbol');
     const price = parseNumber(r['Price per unit']);
@@ -264,7 +274,7 @@ export function parseLedger(raw: RawLedger): ParseResult {
 
   const fx: FxRate[] = [];
   (raw.FX ?? []).forEach((r, i) => {
-    const where = `FX row ${i + 2}`;
+    const where = `FX row ${sheetRow(r, i)}`;
     const date = parseDate(r['Date']);
     const currency = text(r, 'Currency').toUpperCase();
     const rate = parseNumber(r['Rate to SGD']);

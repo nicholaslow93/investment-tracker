@@ -6,7 +6,7 @@ import { inScope, valueReplay, type Valuation } from './valuation.js';
 import type { ISODate, Issue, Ledger, MarketData, Scope } from './types.js';
 
 export * from './types.js';
-export { parseLedger, parseNumber, parseDate, rowsFromValues, type RawLedger, type Row, type ParseResult } from './ledger.js';
+export { parseLedger, parseNumber, parseDate, rowsFromValues, SHEET_ROW, type RawLedger, type Row, type ParseResult } from './ledger.js';
 export { FxTable, type FxQuote } from './fx.js';
 export { PriceBook } from './prices.js';
 export {
