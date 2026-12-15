@@ -1,0 +1,51 @@
+# Every morning: read the ledger Sheet, run the tracker, rewrite Current
+# Holdings and Closed Trades, and add a line to the Run log tab.
+#
+# Secrets (repo Settings > Secrets and variables > Actions):
+#   SHEET_ID                     the ledger Sheet's ID
+#   GOOGLE_SERVICE_ACCOUNT_JSON  the service account's JSON key, pasted whole
+#
+# The log prints counts and issues only, never amounts.
+name: Morning sync
+
+on:
+  schedule:
+    # 23:45 UTC = 07:45 SGT, after the 06:37 IBKR task and the 07:00 snapshot.
+    # GitHub can start scheduled runs some minutes late.
+    - cron: '45 23 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: compute and log, but leave the two tabs alone'
+        type: boolean
+        default: true
+      date:
+        description: 'Value as of this date (YYYY-MM-DD). Blank = today in Singapore'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: morning-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Sync the Sheet
+        run: npm run sync -w @tracker/sync
+        env:
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SYNC_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          SYNC_DATE: ${{ inputs.date }}

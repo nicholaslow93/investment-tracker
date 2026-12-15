@@ -1,0 +1,23 @@
+{
+  "name": "@tracker/sync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reads the ledger from the Google Sheet, runs the engine and writes Current Holdings and Closed Trades back.",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "sync": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tracker/engine": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
