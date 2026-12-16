@@ -9,8 +9,10 @@
  * that didn't update the Sheet shows as failed.
  */
 import { loadServiceAccountKey, serviceAccountTokens } from './google-auth.js';
+import { publishPayload } from './db-payload.js';
 import { appendRunLog, failedRunLogRow, publicSummary, runLogRow } from './run-log.js';
 import { SheetsApi } from './sheets-api.js';
+import { loadSupabaseConfig, publishRun } from './supabase.js';
 import { syncSheet, todayInSingapore } from './sync.js';
 
 async function main(): Promise<number> {
@@ -23,17 +25,39 @@ async function main(): Promise<number> {
   const sheetId = process.env.SHEET_ID;
   if (!sheetId) throw new Error('Set SHEET_ID to the ledger Sheet ID');
   const sheet = new SheetsApi(sheetId, serviceAccountTokens(await loadServiceAccountKey()));
+  const db = loadSupabaseConfig();
 
   try {
     const r = await syncSheet(sheet, { date, dryRun });
     console.log(publicSummary(r));
-    const logProblem = await appendRunLog(sheet, runLogRow(r, { dryRun }));
+
+    // The database gets a run only once the Sheet has it, so the two never disagree.
+    let note: string | undefined;
+    let dbFailed = false;
+    if (r.wrote && db) {
+      try {
+        const count = (k: 'error' | 'warning') => r.issues.filter((i) => i.severity === k).length;
+        const { ledger, market, result } = r.computed;
+        await publishRun(db, publishPayload(ledger, market, result, { errors: count('error'), warnings: count('warning') }));
+        note = 'Database updated';
+      } catch (e) {
+        dbFailed = true;
+        note = e instanceof Error ? e.message : String(e);
+      }
+    } else if (r.wrote) note = 'Database not set up: Sheet only';
+
+    const logProblem = await appendRunLog(sheet, runLogRow(r, { dryRun, note }));
     if (logProblem) console.warn(PUBLIC_LOG_PROBLEM);
-    if (r.wrote) console.log('Wrote Current Holdings and Closed Trades.');
-    else if (r.blockedBy) {
+    if (r.wrote) {
+      console.log('Wrote Current Holdings and Closed Trades.');
+      console.log(dbFailed ? 'Database: update failed. The reason is in the Run log tab.' : db ? 'Database: updated.' : 'Database: not set up.');
+      return dbFailed ? 1 : 0;
+    }
+    if (r.blockedBy) {
       console.error('Nothing written: blocked. The reason is in the Run log tab.');
       return 1;
-    } else console.log('Dry run: nothing written.');
+    }
+    console.log('Dry run: nothing written.');
     return 0;
   } catch (e) {
     const logProblem = await appendRunLog(sheet, failedRunLogRow(e, { dryRun, date }));

@@ -46,10 +46,11 @@ export function outcomeOf(result: SyncResult): RunOutcome {
 const clip = (s: string) => (s.length > MAX_DETAILS ? `${s.slice(0, MAX_DETAILS - 1)}…` : s);
 
 /** One Run log row for a run that finished, written or not. */
-export function runLogRow(result: SyncResult, opts: { now?: Date; dryRun: boolean }): (string | number)[] {
+export function runLogRow(result: SyncResult, opts: { now?: Date; dryRun: boolean; note?: string }): (string | number)[] {
   const errors = result.issues.filter((i) => i.severity === 'error');
   const warnings = result.issues.filter((i) => i.severity === 'warning');
   const details = [
+    ...(opts.note ? [opts.note] : []),
     ...(result.blockedBy ? [result.blockedBy] : []),
     ...errors.map((i) => `${i.where}: ${i.message}`),
     ...warnings.map((i) => `${i.where}: ${i.message}`),

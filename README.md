@@ -339,6 +339,54 @@ npm run sync -w @tracker/sync -- --date 2026-12-31  # value as of another date
 4. Set `SHEET_ID` and the key as in `.env.example`: locally in `.env`, or as
    GitHub Actions secrets for the scheduled run.
 
+## Database
+
+`supabase/migrations/0001_tracker.sql` sets up a Supabase (Postgres)
+database for the app. Everything in it is derived: each written sync
+recomputes it from the Sheet and stored prices and publishes it in one
+transaction, after the Sheet is written. The Sheet stays the source of truth.
+
+| Table | One row per | Kept |
+|---|---|---|
+| daily_value | series × day since the cut-off. Series: `total`, `account:<id>`, `sleeve:<name>`. Value, money in and out, daily return, growth of 1 SGD | Recomputed in full each run, so ledger fixes flow back through history |
+| portfolio_snapshot | run date: value, cost of held, open P&L, realised P&L, dividends, income before cut-off, total gain, lending and leveraged value | Day by day from the first run |
+| position_snapshot | position × run date, open and closed, with the same split | Day by day from the first run |
+| closed_trade | sale since the cut-off | Replaced each run |
+| sync_run | run that reached the database: counts only | Kept |
+| app_user | email allowed to read | Set by hand in Supabase |
+
+**Gains, as the app shows them** (all on average cost, in SGD):
+
+- **Open P&L** on current holdings = market value − average cost × held
+  quantity. Buying moves the average cost; selling doesn't.
+- **Realised P&L** = proceeds − average cost × quantity sold, per asset and
+  in total.
+- **Income** = dividends since the cut-off + income before it.
+- **Total portfolio gain** = open + realised + income.
+- **1D to 12M and All** are time-weighted returns chained from daily_value.
+
+Example: hold 100 at 10.00, buy 100 at 13.00 (average 11.50), sell 50 at
+14.00 (realised 50 × 2.50 = +125), now 12.00: open = 1,800 − 1,725 = +75;
+total = +200, which is 1,800 + 700 back − 2,300 bought.
+
+**Access:** row-level security lets a signed-in user read only if their email
+is on `app_user`; nobody can write through the app. The sync writes with the
+secret key, which lives only in GitHub secrets.
+
+### One-off database setup
+
+1. Sign up at **supabase.com** with Google and create a project
+   (region: Singapore; save the database password in your password manager).
+2. **SQL Editor > New query**: paste `supabase/migrations/0001_tracker.sql`
+   and click **Run**.
+3. New query: `insert into app_user (email) values ('<your login email>');`
+   and **Run**. (Your email goes in Supabase only, never in this repo.)
+4. **Project Settings > Data API**: copy the Project URL. **Project Settings >
+   API Keys**: create or reveal a **secret key** and copy it.
+5. In GitHub: Settings > Secrets and variables > Actions, add
+   `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. The next run fills the database;
+   the Run log's Details says "Database updated".
+
 ## Roadmap
 
 | Phase | Deliverable | Status |
@@ -346,7 +394,7 @@ npm run sync -w @tracker/sync -- --date 2026-12-31  # value as of another date
 | 0 | Data-entry Sheet, opening positions loaded and tallied | Done |
 | 1 | Engine: holdings, cost, P&L, dividends, FX, returns, tested on made-up data | Done |
 | 2 | Sheet sync, morning job and Run log (2a, 2b done); price cross-check by the IBKR task; database moved to Phase 3 | In progress |
-| 3 | Database, then Web Desk: live prices, holdings, allocation, 1D to All charts | |
+| 3 | Database (3a done), then Web Desk: live prices, holdings, allocation, 1D to All charts | In progress |
 | 4 | iPhone app (installable web app first) | |
 | 5 | Native iOS widget | |
 | 6 | Recurring jobs: NAV refresh, trade logging, valuation prompts | |

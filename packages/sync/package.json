@@ -15,6 +15,7 @@
     "@tracker/engine": "0.1.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@types/node": "^22.20.7",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",

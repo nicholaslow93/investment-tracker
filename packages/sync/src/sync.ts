@@ -6,9 +6,12 @@ import {
   parseLedger,
   rowsFromValues,
   runEngine,
+  type EngineResult,
   type FxRate,
   type ISODate,
   type Issue,
+  type Ledger,
+  type MarketData,
 } from '@tracker/engine';
 import type { SheetPort } from './sheets-api.js';
 
@@ -51,6 +54,8 @@ export interface SyncResult {
   /** Open positions with no price on file, as "ACCOUNT SYMBOL". */
   unpriced: string[];
   issues: Issue[];
+  /** What the run computed, for the database. Not for logs: it holds real figures. */
+  computed: { ledger: Ledger; market: MarketData; result: EngineResult };
 }
 
 const quoteTab = (tab: string) => (/^[A-Za-z0-9_]+$/.test(tab) ? tab : `'${tab}'`);
@@ -83,14 +88,22 @@ export async function syncSheet(sheet: SheetPort, options: SyncOptions): Promise
     FX: tab('FX'),
   });
 
-  const result = runEngine(ledger, { fx: options.fx ?? [] }, { date: options.date });
+  const market: MarketData = { fx: options.fx ?? [] };
+  const result = runEngine(ledger, market, { date: options.date });
   const holdings = currentHoldingsRows(result).slice(1);
   const closed = closedTradesRows(result).slice(1);
   const issues = [...parseIssues, ...result.issues];
   const unpriced = result.valuation.positions
     .filter((p) => !p.closed && p.price.missing)
     .map((p) => `${p.accountId} ${p.symbol}`);
-  const base = { date: options.date, holdingsRows: holdings.length, closedTradeRows: closed.length, unpriced, issues };
+  const base = {
+    date: options.date,
+    holdingsRows: holdings.length,
+    closedTradeRows: closed.length,
+    unpriced,
+    issues,
+    computed: { ledger, market, result },
+  };
 
   const drift = OUTPUT_TABS.flatMap((t, i) => {
     const found = (values[ledgerKeys.length + i]?.[0] ?? []).map((h) => String(h ?? '').trim());
