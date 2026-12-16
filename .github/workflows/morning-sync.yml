@@ -4,6 +4,9 @@
 # Secrets (repo Settings > Secrets and variables > Actions):
 #   SHEET_ID                     the ledger Sheet's ID
 #   GOOGLE_SERVICE_ACCOUNT_JSON  the service account's JSON key, pasted whole
+#   SUPABASE_URL                 optional: the database's Project URL
+#   SUPABASE_SECRET_KEY          optional: the database's secret key
+# Without the two SUPABASE secrets the run updates the Sheet only.
 #
 # The repo is public, so this log is too: it prints counts only. The detail
 # goes to the Run log tab in the private Sheet.
@@ -51,5 +54,7 @@ jobs:
         env:
           SHEET_ID: ${{ secrets.SHEET_ID }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SYNC_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
           SYNC_DATE: ${{ inputs.date }}
