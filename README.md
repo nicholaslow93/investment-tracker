@@ -35,7 +35,7 @@ it; the database is a synced copy plus everything fetched or computed.
 |---|---|
 | Accounts | Account ID, Platform, Owner, Base currency, Account type, Notes |
 | Asset Listing | Account ID, Symbol, Name, Asset class, Exchange, Quote currency, Price source, Price ticker, ISIN, Opening quantity, Opening avg cost, Cost currency, Opening total cost, As-of date, Notes, Lending LTV, **Role**, **Leveraged**, **Income before cut-off**, **Sleeve** |
-| Current Holdings | **Written by the tracker.** Account ID, Symbol, Sleeve, Name, Asset class, Role, Leveraged, Quantity, Avg cost, Cost currency, Total cost, Total cost (SGD), Price, Price currency, Price date, Price source, Market value (SGD), Unrealised P&L (SGD), Unrealised P&L %, Realised P&L (SGD), Dividends net (SGD), Income before cut-off (SGD), Total return (SGD), Lending value (SGD), As of |
+| Current Holdings | **Written by the tracker.** Account ID, Symbol, Sleeve, Name, Asset class, Role, Leveraged, Quantity, Avg cost, Cost currency, Total cost, Total cost (SGD), Price, Price currency, Price date, Price source, Market value (SGD), Unrealised P&L (SGD), Unrealised P&L %, Realised P&L (SGD), Dividends net (SGD), Income before cut-off (SGD), Total return (SGD), Lending value (SGD), As of. Then **live columns Z:AE**, Sheet formulas the sync never touches: Live price, Live as of (exchange time), Live value (price ccy), Live value (SGD), Change since close (SGD), Change since close % |
 | Closed Trades | **Written by the tracker.** Date, Account ID, Symbol, Sleeve, Name, Quantity, Currency, Sale price, Proceeds, Cost currency, Avg cost, Cost, Realised P&L, Realised P&L (SGD), Realised %, Fees, Position closed, Transactions row |
 | Check | Tally of Asset Listing against platform figures at the cut-off |
 | Transactions | Date, Account ID, Type, Symbol, Quantity, Price per unit, Cash amount, Fees, Currency, Trade value, Notes, **Sleeve**, then two formula columns the engine doesn't read: Realised P&L, Realised P&L (SGD), each a lookup of the SELL's line on Closed Trades by row number |
@@ -138,6 +138,25 @@ so past figures wouldn't reproduce.
 Google's historical currency series is rounded to two decimals, too coarse
 for SGD conversion, so dates before the snapshot started are backfilled from
 Alpha Vantage daily closes (Source "Alpha Vantage").
+
+### Live prices (display only)
+
+Current Holdings columns Z:AE are formulas, recalculated by Google while the
+Sheet is open (GOOGLEFINANCE, up to about 20 minutes delayed). Nothing is
+stored, so they never feed P&L, history or returns; those use the daily
+closes in Prices.
+
+- Live price: the Prices tab's live block (H:O), matched on Symbol. With no
+  live quote (SGX, unit trusts, ILPs, private holdings) it falls back to the
+  official Price, and "Live as of" says "Close <date>".
+- Live value (price ccy) = Quantity × Live price.
+- Live value (SGD) = that × the FX tab's live rate (H:I); 1 for SGD.
+- Change since close = Live value (SGD) − Market value (SGD). It includes FX
+  moves since the morning's rate, so a US stock can show a small change
+  before the US opens.
+
+Example: 100 ACME, close 10.00 USD at 1.30 → Market value 1,300. Live 10.50
+at 1.31 → Live value 1,375.50, change +75.50 (price +65.50, FX +10.00).
 
 ### Prices
 
