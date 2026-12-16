@@ -388,6 +388,42 @@ secret key, which lives only in GitHub secrets.
    `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. The next run fills the database;
    the Run log's Details says "Database updated".
 
+## App
+
+`packages/web` is the app: a sign-in page, then the portfolio from the
+database. It reads only; the Sheet stays where trades are entered.
+
+- **Totals:** market value, open P&L (with % on the cost of what's held),
+  realised P&L, income and total gain, as defined under Database.
+- **Value over time** for the whole portfolio, an account or a sleeve, with a
+  hover read-out of the day's value, return, buys and sales.
+- **Holdings** grouped by asset (one line per symbol across accounts),
+  account, sleeve or asset class, with subtotals; closed positions on request.
+- **Closed trades.**
+
+Live prices and 1D to 12M returns come next (3c), with their own concept check.
+
+**Sign-in:** an emailed link, for emails already added in Supabase only (no
+sign-ups). Row-level security then shows data only to emails on `app_user`.
+The app holds the publishable key, which is safe in a browser; it refuses to
+start if given the secret key.
+
+`npm run dev -w @tracker/web`, then open `/?demo` to see it with made-up data.
+
+### One-off app setup
+
+1. **Supabase > Authentication > Sign In / Providers > Email:** enabled, and
+   turn **off** "Allow new users to sign up".
+2. **Supabase > Authentication > Users > Add user > Create new user:** your
+   email (the one on `app_user`), tick auto-confirm.
+3. **Supabase > Project Settings > API Keys:** copy the **publishable** key
+   (`sb_publishable_...`, or `anon` on the older layout).
+4. **vercel.com:** sign up with GitHub, **Add New > Project**, import this
+   repo, set **Root Directory** to `packages/web`, add environment variables
+   `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, **Deploy**.
+5. **Supabase > Authentication > URL Configuration:** set **Site URL** to the
+   Vercel address (`https://<name>.vercel.app`) and add it under Redirect URLs.
+
 ## Roadmap
 
 | Phase | Deliverable | Status |
@@ -395,7 +431,7 @@ secret key, which lives only in GitHub secrets.
 | 0 | Data-entry Sheet, opening positions loaded and tallied | Done |
 | 1 | Engine: holdings, cost, P&L, dividends, FX, returns, tested on made-up data | Done |
 | 2 | Sheet sync, morning job and Run log (2a, 2b done); price cross-check by the IBKR task; database moved to Phase 3 | In progress |
-| 3 | Database (3a done), then Web Desk: live prices, holdings, allocation, 1D to All charts | In progress |
+| 3 | Database (3a), app with sign-in and dashboard (3b), then live prices and 1D to 12M returns (3c) | In progress |
 | 4 | iPhone app (installable web app first) | |
 | 5 | Native iOS widget | |
 | 6 | Recurring jobs: NAV refresh, trade logging, valuation prompts | |
