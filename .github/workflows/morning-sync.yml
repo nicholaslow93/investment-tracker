@@ -5,14 +5,18 @@
 #   SHEET_ID                     the ledger Sheet's ID
 #   GOOGLE_SERVICE_ACCOUNT_JSON  the service account's JSON key, pasted whole
 #
-# The log prints counts and issues only, never amounts.
+# The repo is public, so this log is too: it prints counts only. The detail
+# goes to the Run log tab in the private Sheet.
 name: Morning sync
 
 on:
   schedule:
-    # 23:45 UTC = 07:45 SGT, after the 06:37 IBKR task and the 07:00 snapshot.
-    # GitHub can start scheduled runs some minutes late.
+    # GitHub cron is in UTC and can start some minutes late.
+    # 07:45 SGT daily: overnight US, HK and SGX closes (after the 06:37 IBKR
+    # task and the 07:00 snapshot).
     - cron: '45 23 * * *'
+    # 10:43 SGT weekdays: picks up the unit trust NAVs from the 10:13 FSM task.
+    - cron: '43 2 * * 1-5'
   workflow_dispatch:
     inputs:
       dry_run:

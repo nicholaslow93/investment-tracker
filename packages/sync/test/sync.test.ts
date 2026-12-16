@@ -1,7 +1,7 @@
 // Made-up data only. No real holdings, accounts or people.
 import { describe, expect, it } from 'vitest';
 import { CURRENT_HOLDINGS_HEADERS, CLOSED_TRADES_HEADERS } from '@tracker/engine';
-import { appendRunLog, failedRunLogRow, RUN_LOG_HEADERS, runLogRow, singaporeTimestamp, syncSheet, todayInSingapore, type SheetPort } from '../src/index.js';
+import { appendRunLog, failedRunLogRow, publicSummary, RUN_LOG_HEADERS, runLogRow, singaporeTimestamp, syncSheet, todayInSingapore, type SheetPort } from '../src/index.js';
 
 type Values = (string | number)[][];
 
@@ -204,5 +204,16 @@ describe('run log', () => {
 
   it('stamps runs in Singapore time', () => {
     expect(singaporeTimestamp(new Date('2026-01-05T16:05:00Z'))).toBe('2026-01-06 00:05');
+  });
+});
+
+describe('public log line', () => {
+  it('shows counts only: no symbols, accounts or issue text', async () => {
+    const t = tabs();
+    t['FX!A:E']!.push(['2026-01-05', 'USD', '1.31', '']);
+    const r = await syncSheet(new FakeSheet(t), { date: '2026-01-06' });
+    const line = publicSummary(r);
+    expect(line).toBe('As of 2026-01-06: 2 holdings, 1 closed trades, 1 without a price, 1 errors, 0 warnings. Details: Run log tab.');
+    expect(line).not.toMatch(/WIDGET|ACME|BRK-A|Source/);
   });
 });

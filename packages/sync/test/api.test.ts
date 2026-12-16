@@ -93,3 +93,12 @@ describe('Sheets API client', () => {
     await expect(api.clear(['X!A2:B'])).rejects.toThrow(/403 PERMISSION_DENIED/);
   });
 });
+
+describe('key loading', () => {
+  it("doesn't echo any part of a malformed key", async () => {
+    const { loadServiceAccountKey } = await import('../src/index.js');
+    const raw = '{"private_key": "-----BEGIN PRIVATE KEY-----SECRETBITS';
+    await expect(loadServiceAccountKey({ GOOGLE_SERVICE_ACCOUNT_JSON: raw })).rejects.toThrow(/^The service account key is not valid JSON/);
+    await loadServiceAccountKey({ GOOGLE_SERVICE_ACCOUNT_JSON: raw }).catch((e: Error) => expect(e.message).not.toMatch(/SECRET|PRIVATE/));
+  });
+});
