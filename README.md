@@ -271,17 +271,28 @@ It writes nothing, and the tabs keep the last good run, when:
   source, a missing FX rate.
 
 Warnings and holdings with no price are reported but don't block the write.
-The run prints counts and issues only, never amounts, so its logs are safe
-to keep.
+The console prints counts only, never symbols, accounts or amounts; the
+detail is in the Run log tab.
 
 Every run, including one that failed or was blocked, adds a line to the
 **Run log** tab, so that tab is the place to check that the morning ran.
 
 ### The morning run
 
-`.github/workflows/morning-sync.yml` runs the sync on GitHub every day at
-07:45 SGT (GitHub can start a few minutes late). That's after the 06:37 IBKR
-price task and the 07:00 Apps Script snapshot. A run that didn't update the
+`.github/workflows/morning-sync.yml` runs the sync on GitHub (GitHub can
+start a few minutes late):
+
+| SGT | What runs | Where |
+|---|---|---|
+| 06:37 Tue–Sat | IBKR task: SGX closes into Prices, US closes cross-checked | Claude scheduled task (cloud) |
+| 07:00 daily | Apps Script: FX and GOOGLEFINANCE snapshot | Google |
+| **07:45 daily** | **Sync**: overnight US, HK and SGX closes | GitHub |
+| 10:13 weekdays | FSM task: unit trust NAVs into Prices | Claude scheduled task (owner's computer) |
+| **10:43 weekdays** | **Sync** again, with the new NAVs | GitHub |
+
+The repo is public, so the GitHub run logs are too. They print counts
+only; symbols, accounts, issue text and amounts go only to the Run log tab
+in the Sheet. A run that didn't update the
 Sheet (blocked or failed) shows as failed on GitHub, and GitHub emails you.
 
 It needs two repository secrets (Settings > Secrets and variables > Actions):

@@ -64,7 +64,13 @@ export async function loadServiceAccountKey(env: NodeJS.ProcessEnv = process.env
     raw = await readFile(env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8');
   }
   if (!raw) throw new Error('Set GOOGLE_SERVICE_ACCOUNT_JSON (the key JSON) or GOOGLE_APPLICATION_CREDENTIALS (a path to it)');
-  const key = JSON.parse(raw) as Partial<ServiceAccountKey>;
+  let key: Partial<ServiceAccountKey>;
+  try {
+    key = JSON.parse(raw) as Partial<ServiceAccountKey>;
+  } catch {
+    // Never echo the parser's message: it quotes part of the key.
+    throw new Error('The service account key is not valid JSON. Paste the whole key file, braces included.');
+  }
   if (!key.client_email || !key.private_key) throw new Error('Service account key is missing client_email or private_key');
   return { client_email: key.client_email, private_key: key.private_key, token_uri: key.token_uri };
 }

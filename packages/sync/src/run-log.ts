@@ -83,3 +83,16 @@ export async function appendRunLog(sheet: SheetPort, row: (string | number)[]): 
     return `Couldn't add to the Run log tab: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
+
+/**
+ * What the console shows. The repo is public, so its Actions logs are too:
+ * counts only, never symbols, accounts, amounts or issue text. The detail
+ * goes to the Run log tab in the private Sheet.
+ */
+export function publicSummary(r: SyncResult): string {
+  const n = (k: 'error' | 'warning') => r.issues.filter((i) => i.severity === k).length;
+  return (
+    `As of ${r.date}: ${r.holdingsRows} holdings, ${r.closedTradeRows} closed trades, ` +
+    `${r.unpriced.length} without a price, ${n('error')} errors, ${n('warning')} warnings. Details: Run log tab.`
+  );
+}
