@@ -5,7 +5,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { parseLedger, rowsFromValues, runEngine, type MarketData } from '@tracker/engine';
 import { publishPayload, publishRun, loadSupabaseConfig, type PublishPayload } from '../src/index.js';
 
-const MIGRATION = readFileSync(new URL('../../../supabase/migrations/0001_tracker.sql', import.meta.url), 'utf8');
+const MIGRATIONS = ['0001_tracker.sql', '0002_grants.sql'].map((f) =>
+  readFileSync(new URL(`../../../supabase/migrations/${f}`, import.meta.url), 'utf8'),
+);
 
 // The bits of Supabase the migration relies on: roles and auth.jwt().
 const SUPABASE_STUB = `
@@ -49,9 +51,19 @@ describe('database', () => {
 
   beforeAll(async () => {
     await db.exec(SUPABASE_STUB);
-    await db.exec(MIGRATION);
-    await db.query('select publish_run($1::jsonb)', [JSON.stringify(payload)]);
+    for (const m of MIGRATIONS) await db.exec(m);
+    await publishAsSync();
   });
+
+  // As on Supabase: the sync's role has no table privileges of its own.
+  async function publishAsSync() {
+    await db.exec('set role service_role');
+    try {
+      await db.query('select publish_run($1::jsonb)', [JSON.stringify(payload)]);
+    } finally {
+      await db.exec('reset role');
+    }
+  }
 
   const one = async (sql: string) => (await db.query<Record<string, unknown>>(sql)).rows[0]!;
 
@@ -88,7 +100,7 @@ describe('database', () => {
   });
 
   it('a second run the same day replaces that day, and keeps one row per series and date', async () => {
-    await db.query('select publish_run($1::jsonb)', [JSON.stringify(payload)]);
+    await publishAsSync();
     expect(Number((await one('select count(*) as n from position_snapshot')).n)).toBe(2);
     expect(Number((await one('select count(*) as n from daily_value')).n)).toBe(25);
     expect(Number((await one('select count(*) as n from closed_trade')).n)).toBe(1);
@@ -96,7 +108,6 @@ describe('database', () => {
   });
 
   it('a signed-in reader sees data only if their email is on app_user', async () => {
-    await db.exec(`grant select on all tables in schema public to authenticated`);
     await db.exec(`insert into app_user (email) values ('owner@example.com')`);
     const asUser = async (email: string) => {
       await db.exec(`set role authenticated; set request.jwt.claims = '{"email":"${email}"}'`);
@@ -106,6 +117,18 @@ describe('database', () => {
     };
     expect(await asUser('owner@example.com')).toBe(2);
     expect(await asUser('stranger@example.com')).toBe(0);
+  });
+
+  it('the sync role can publish but not touch tables directly', async () => {
+    await db.exec('set role service_role');
+    await expect(db.query('delete from closed_trade where true')).rejects.toThrow(/permission denied/);
+    await db.exec('reset role');
+  });
+
+  it('a signed-in reader cannot write', async () => {
+    await db.exec(`set role authenticated; set request.jwt.claims = '{"email":"owner@example.com"}'`);
+    await expect(db.query('delete from closed_trade where true')).rejects.toThrow(/permission denied/);
+    await db.exec('reset role; reset request.jwt.claims');
   });
 
   it('only the sync role may publish', async () => {

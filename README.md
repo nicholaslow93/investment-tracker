@@ -378,7 +378,8 @@ secret key, which lives only in GitHub secrets.
 1. Sign up at **supabase.com** with Google and create a project
    (region: Singapore; save the database password in your password manager).
 2. **SQL Editor > New query**: paste `supabase/migrations/0001_tracker.sql`
-   and click **Run**.
+   and click **Run**. Then the same with `0002_grants.sql` (newer Supabase
+   projects don't give the API roles table access by default).
 3. New query: `insert into app_user (email) values ('<your login email>');`
    and **Run**. (Your email goes in Supabase only, never in this repo.)
 4. **Project Settings > Data API**: copy the Project URL. **Project Settings >
